@@ -44,6 +44,10 @@
     "./mcp": {
       "types": "./packages/mcp/src/index.d.ts",
       "import": "./packages/mcp/src/index.mjs"
+    },
+    "./postgres": {
+      "types": "./packages/postgres/src/index.d.ts",
+      "import": "./packages/postgres/src/index.mjs"
     }
   },
   "bin": {

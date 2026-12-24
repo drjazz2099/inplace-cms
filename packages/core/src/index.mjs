@@ -296,6 +296,18 @@ export function createCmsStore({ adapter = createMemoryAdapter(), now = () => ne
       }
       const cleanValue = validateContentValue(type, value);
 
+      if (typeof adapter.saveAtomic === 'function') {
+        return adapter.saveAtomic({
+          key,
+          type,
+          value: cleanValue,
+          expectedVersion,
+          author: typeof author === 'string' && author.trim() ? author.trim() : 'unknown',
+          note: typeof note === 'string' ? note.slice(0, 280) : '',
+          updatedAt: now()
+        });
+      }
+
       return withKeyLock(key, async () => {
         const versions = await adapter.readKey(key);
         const current = versions.length ? versions[versions.length - 1] : null;

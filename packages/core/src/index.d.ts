@@ -38,6 +38,15 @@ export interface StorageAdapter {
   readAll(): Promise<Record<string, ContentRecord[]>>;
   readKey(key: string): Promise<ContentRecord[]>;
   writeKey(key: string, versions: ContentRecord[]): Promise<void>;
+  saveAtomic?(input: {
+    key: string;
+    type: ContentType;
+    value: unknown;
+    expectedVersion: number;
+    author: string;
+    note: string;
+    updatedAt: string;
+  }): Promise<ContentRecord>;
 }
 
 export class CmsError extends Error {

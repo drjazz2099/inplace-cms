@@ -1,6 +1,8 @@
 # inplace-cms
 
-Zero-dependency inline editing primitives, optimistic concurrency control (OCC) versioning, a framework-agnostic HTTP handler, React components, and an MCP stdio server for existing web apps.
+[![CI](https://github.com/drjazz2099/inplace-cms/actions/workflows/ci.yml/badge.svg)](https://github.com/drjazz2099/inplace-cms/actions/workflows/ci.yml)
+
+Zero-dependency inline editing primitives, optimistic concurrency control (OCC) versioning, a framework-agnostic HTTP handler, React components, a PostgreSQL adapter, and an MCP stdio server for existing web apps.
 
 Instead of moving your site into a separate headless CMS dashboard, `inplace-cms` puts lightweight edit surfaces directly onto the pages you already render. Every write checks `expectedVersion`, appends an immutable version entry, and exposes the exact same content keys to AI agents over MCP without letting anyone silently overwrite anyone else.
 
@@ -109,6 +111,22 @@ Exposed tools:
 - `cms_diff_versions`
 - `cms_rollback`
 
+### 5. PostgreSQL adapter (`inplace-cms/postgres`)
+
+Zero runtime dependency: pass your own `pg` `Pool` (`{ query, connect }`). Saves execute inside a single transaction with `SELECT ... FOR UPDATE` on the key row for true multi-instance OCC safety.
+
+```js
+import pg from 'pg';
+import { createCmsStore } from 'inplace-cms/core';
+import { createPostgresAdapter } from 'inplace-cms/postgres';
+
+const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
+const adapter = createPostgresAdapter({ pool });
+await adapter.ensureSchema();
+
+const store = createCmsStore({ adapter });
+```
+
 ## Security Defaults
 
 - Content keys are validated against a strict pattern and reject traversal (`..`) and prototype-pollution segments (`__proto__`, `constructor`, `prototype`).
@@ -118,8 +136,8 @@ Exposed tools:
 
 ## Roadmap
 
-- `v0.1` (current): Core store, OCC, diffs, rollback, atomic JSON adapter, HTTP handler, React primitives, MCP stdio server, and live demo.
-- `v0.2`: Postgres storage adapter and rich-text/Markdown preview helpers.
+- `v0.1` (current): Core store, OCC, diffs, rollback, atomic JSON adapter, transactional Postgres adapter, HTTP handler, React primitives, MCP stdio server, CI, and live demo.
+- `v0.2`: `ETag` / `If-Match` HTTP header support, Markdown preview helpers, and soft-delete / archive.
 - `v0.3`: Optional MCP Apps preview UI (`page-preview` and `media-picker`).
 
 ## Licence
