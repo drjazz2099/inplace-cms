@@ -1,0 +1,65 @@
+{
+  "name": "inplace-cms",
+  "version": "0.1.0",
+  "description": "Zero-dependency inline editing primitives, optimistic concurrency control (OCC) versioning, HTTP handler, React components, and MCP server for existing web apps.",
+  "type": "module",
+  "license": "MIT",
+  "author": "Jazz Kang <drjazz@hotmail.com>",
+  "homepage": "https://github.com/drjazz2099/inplace-cms",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/drjazz2099/inplace-cms.git"
+  },
+  "keywords": [
+    "cms",
+    "inline-editing",
+    "wysiwyg",
+    "react",
+    "optimistic-concurrency",
+    "versioning",
+    "mcp",
+    "model-context-protocol",
+    "zero-dependency"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "exports": {
+    ".": {
+      "types": "./packages/core/src/index.d.ts",
+      "import": "./packages/core/src/index.mjs"
+    },
+    "./core": {
+      "types": "./packages/core/src/index.d.ts",
+      "import": "./packages/core/src/index.mjs"
+    },
+    "./http": {
+      "types": "./packages/http/src/index.d.ts",
+      "import": "./packages/http/src/index.mjs"
+    },
+    "./react": {
+      "types": "./packages/react/src/index.d.ts",
+      "import": "./packages/react/src/index.jsx"
+    },
+    "./mcp": {
+      "types": "./packages/mcp/src/index.d.ts",
+      "import": "./packages/mcp/src/index.mjs"
+    }
+  },
+  "bin": {
+    "inplace-cms-mcp": "./packages/mcp/src/cli.mjs"
+  },
+  "peerDependencies": {
+    "react": ">=18"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    }
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.mjs",
+    "demo": "node demo/server.mjs",
+    "mcp": "node packages/mcp/src/cli.mjs --file ./demo/content.json"
+  }
+}
