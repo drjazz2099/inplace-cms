@@ -1,7 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { createCmsStore } from '../packages/core/src/index.mjs';
 import { createCmsMcpServer } from '../packages/mcp/src/index.mjs';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const cliPath = path.resolve(__dirname, '../packages/mcp/src/cli.mjs');
 
 test('MCP server handles initialize, tools/list, OCC updates, and rollback', async () => {
   const store = createCmsStore();
@@ -58,4 +66,65 @@ test('MCP server handles initialize, tools/list, OCC updates, and rollback', asy
   const rolledPayload = JSON.parse(rolled.result.content[0].text);
   assert.equal(rolledPayload.version, 3);
   assert.equal(rolledPayload.value, 'Human headline');
+});
+
+test('MCP stdio CLI preserves strict request ordering over pipes', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'inplace-mcp-cli-'));
+  const file = path.join(dir, 'content.json');
+
+  try {
+    const child = spawn(process.execPath, [cliPath, '--file', file, '--author', 'pipe-agent'], {
+      stdio: ['pipe', 'pipe', 'pipe']
+    });
+
+    const lines = [
+      JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} }),
+      JSON.stringify({
+        jsonrpc: '2.0',
+        id: 2,
+        method: 'tools/call',
+        params: {
+          name: 'cms_update_content',
+          arguments: { key: 'hero.title', value: 'Ordered', expectedVersion: 0 }
+        }
+      }),
+      JSON.stringify({
+        jsonrpc: '2.0',
+        id: 3,
+        method: 'tools/call',
+        params: {
+          name: 'cms_get_content',
+          arguments: { key: 'hero.title' }
+        }
+      })
+    ];
+
+    let stdout = '';
+    child.stdout.on('data', (chunk) => {
+      stdout += chunk.toString('utf8');
+    });
+
+    child.stdin.write(`${lines.join('\n')}\n`);
+    child.stdin.end();
+
+    const code = await new Promise((resolve) => child.on('close', resolve));
+    assert.equal(code, 0);
+
+    const responses = stdout
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line));
+
+    assert.deepEqual(
+      responses.map((r) => r.id),
+      [1, 2, 3]
+    );
+    assert.equal(responses[1].result.isError, false);
+    assert.equal(responses[2].result.isError, false);
+    const readRecord = JSON.parse(responses[2].result.content[0].text);
+    assert.equal(readRecord.value, 'Ordered');
+    assert.equal(readRecord.version, 1);
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
 });
