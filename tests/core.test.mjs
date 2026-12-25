@@ -11,6 +11,7 @@ import {
   createMemoryAdapter,
   diffValues,
   isSafeUrl,
+  renderSafeMarkdown,
   validateKey
 } from '../packages/core/src/index.mjs';
 
@@ -122,4 +123,45 @@ test('json file adapter persists atomically across store instances', async () =>
   } finally {
     await fs.rm(dir, { recursive: true, force: true });
   }
+});
+
+test('supports archive, restore, includeArchived, and locale fallback', async () => {
+  const store = createCmsStore();
+  await store.save({ key: 'hero.title@en', value: 'Hello', expectedVersion: 0, author: 'alice' });
+  await store.save({ key: 'hero.title@de', value: 'Hallo', expectedVersion: 0, author: 'alice' });
+
+  const de = await store.resolveLocale({ key: 'hero.title', locale: 'de', fallbackLocale: 'en' });
+  assert.equal(de.value, 'Hallo');
+
+  const frFallback = await store.resolveLocale({ key: 'hero.title', locale: 'fr', fallbackLocale: 'en' });
+  assert.equal(frFallback.value, 'Hello');
+
+  const archived = await store.archive({ key: 'hero.title@de', expectedVersion: 1, author: 'bob' });
+  assert.equal(archived.version, 2);
+  assert.equal(archived.archived, true);
+
+  const activeList = await store.list();
+  assert.equal('hero.title@de' in activeList, false);
+  const fullList = await store.list({ includeArchived: true });
+  assert.equal('hero.title@de' in fullList, true);
+
+  const deAfterArchive = await store.resolveLocale({ key: 'hero.title', locale: 'de', fallbackLocale: 'en' });
+  assert.equal(deAfterArchive.value, 'Hello');
+
+  const restored = await store.restore({ key: 'hero.title@de', expectedVersion: 2, author: 'bob' });
+  assert.equal(restored.version, 3);
+  assert.equal(restored.archived, false);
+});
+
+test('renderSafeMarkdown escapes raw HTML and blocks unsafe links', () => {
+  const html = renderSafeMarkdown(
+    '# Heading\n\n<script>alert(1)</script> [ok](https://example.com) [bad](javascript:alert(1))\n\n- **one**\n- *two* with `code`'
+  );
+  assert.ok(html.includes('<h1>Heading</h1>'));
+  assert.ok(!html.includes('<script>'));
+  assert.ok(html.includes('&lt;script&gt;alert(1)&lt;/script&gt;'));
+  assert.ok(html.includes('<a href="https://example.com">ok</a>'));
+  assert.ok(!html.includes('javascript:'));
+  assert.ok(html.includes('<li><strong>one</strong></li>'));
+  assert.ok(html.includes('<code>code</code>'));
 });

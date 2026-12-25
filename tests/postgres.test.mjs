@@ -25,7 +25,7 @@ function createFakePgPool() {
       return { rows: keys.has(key) ? [{ current_version: keys.get(key) }] : [] };
     }
     if (sql.startsWith('INSERT INTO inplace_cms_versions')) {
-      const [key, version, type, valueJson, author, note, updatedAt] = values;
+      const [key, version, type, valueJson, author, note, archived, updatedAt] = values;
       const list = versions.get(key) || [];
       list.push({
         key,
@@ -34,6 +34,7 @@ function createFakePgPool() {
         value: JSON.parse(valueJson),
         author,
         note,
+        archived: Boolean(archived),
         updated_at: updatedAt
       });
       versions.set(key, list);
@@ -44,17 +45,17 @@ function createFakePgPool() {
       keys.set(key, ver);
       return { rows: [] };
     }
-    if (sql.startsWith('SELECT key, version, type, value, author, note, updated_at FROM inplace_cms_versions WHERE key = $1 AND version = $2')) {
+    if (sql.startsWith('SELECT key, version, type, value, author, note, archived, updated_at FROM inplace_cms_versions WHERE key = $1 AND version = $2')) {
       const [key, ver] = values;
       const row = (versions.get(key) || []).find((r) => r.version === ver);
       return { rows: row ? [row] : [] };
     }
-    if (sql.startsWith('SELECT key, version, type, value, author, note, updated_at FROM inplace_cms_versions WHERE key = $1')) {
+    if (sql.startsWith('SELECT key, version, type, value, author, note, archived, updated_at FROM inplace_cms_versions WHERE key = $1')) {
       const [key] = values;
       const rows = (versions.get(key) || []).slice().sort((a, b) => a.version - b.version);
       return { rows };
     }
-    if (sql.startsWith('SELECT key, version, type, value, author, note, updated_at FROM inplace_cms_versions ORDER BY')) {
+    if (sql.startsWith('SELECT key, version, type, value, author, note, archived, updated_at FROM inplace_cms_versions ORDER BY')) {
       const all = [];
       for (const list of versions.values()) all.push(...list);
       return { rows: all };

@@ -87,9 +87,60 @@ test('supports full GET, PUT, 409 conflict, diff, and rollback flow', async () =
       body: JSON.stringify({ targetVersion: 1, expectedVersion: 2 })
     });
     assert.equal(rollbackRes.status, 200);
+    assert.equal(rollbackRes.headers.get('etag'), '"v3"');
     const v3 = await rollbackRes.json();
     assert.equal(v3.version, 3);
     assert.equal(v3.value, 'First');
+
+    // ETag + If-Match returns 412 Precondition Failed on stale header
+    const staleIfMatch = await fetch(`${baseUrl}/api/cms/content/hero.headline`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json', 'x-token': 'secret', 'if-match': '"v2"' },
+      body: JSON.stringify({ type: 'text', value: 'Via stale If-Match' })
+    });
+    assert.equal(staleIfMatch.status, 412);
+    assert.equal(staleIfMatch.headers.get('etag'), '"v3"');
+    const precondBody = await staleIfMatch.json();
+    assert.equal(precondBody.code, 'PRECONDITION_FAILED');
+
+    const okIfMatch = await fetch(`${baseUrl}/api/cms/content/hero.headline`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json', 'x-token': 'secret', 'if-match': '"v3"' },
+      body: JSON.stringify({ type: 'text', value: 'Via fresh If-Match' })
+    });
+    assert.equal(okIfMatch.status, 200);
+    assert.equal(okIfMatch.headers.get('etag'), '"v4"');
+
+    // Archive hides key from default list, restore brings it back
+    const archRes = await fetch(`${baseUrl}/api/cms/content/hero.headline/archive`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-token': 'secret', 'if-match': '"v4"' },
+      body: JSON.stringify({ note: 'Retiring banner' })
+    });
+    assert.equal(archRes.status, 200);
+    const listDefault = await fetch(`${baseUrl}/api/cms/content`).then((r) => r.json());
+    assert.equal('hero.headline' in listDefault.items, false);
+    const listAll = await fetch(`${baseUrl}/api/cms/content?includeArchived=true`).then((r) => r.json());
+    assert.equal('hero.headline' in listAll.items, true);
+
+    const restRes = await fetch(`${baseUrl}/api/cms/content/hero.headline/restore`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-token': 'secret', 'if-match': '"v5"' },
+      body: JSON.stringify({})
+    });
+    assert.equal(restRes.status, 200);
+    assert.equal(restRes.headers.get('etag'), '"v6"');
+
+    // Locale fallback query params
+    await fetch(`${baseUrl}/api/cms/content/hero.cta@en`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json', 'x-token': 'secret' },
+      body: JSON.stringify({ type: 'text', value: 'Start', expectedVersion: 0 })
+    });
+    const locRes = await fetch(`${baseUrl}/api/cms/content/hero.cta?locale=de&fallbackLocale=en`);
+    assert.equal(locRes.status, 200);
+    const locBody = await locRes.json();
+    assert.equal(locBody.value, 'Start');
   } finally {
     server.close();
   }

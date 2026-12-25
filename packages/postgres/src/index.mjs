@@ -22,6 +22,7 @@ function mapRow(row) {
     version: Number(row.version),
     author: row.author,
     note: row.note || '',
+    archived: Boolean(row.archived),
     updatedAt: row.updated_at instanceof Date ? row.updated_at.toISOString() : String(row.updated_at)
   };
 }
@@ -65,7 +66,7 @@ export function createPostgresAdapter({
 
     async readAll() {
       const result = await pool.query(
-        `SELECT key, version, type, value, author, note, updated_at
+        `SELECT key, version, type, value, author, note, archived, updated_at
          FROM ${versionsTbl}
          ORDER BY key ASC, version ASC`
       );
@@ -82,7 +83,7 @@ export function createPostgresAdapter({
 
     async readKey(key) {
       const result = await pool.query(
-        `SELECT key, version, type, value, author, note, updated_at
+        `SELECT key, version, type, value, author, note, archived, updated_at
          FROM ${versionsTbl}
          WHERE key = $1
          ORDER BY version ASC`,
@@ -105,8 +106,8 @@ export function createPostgresAdapter({
         );
         for (const entry of versions) {
           await client.query(
-            `INSERT INTO ${versionsTbl} (key, version, type, value, author, note, updated_at)
-             VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7)
+            `INSERT INTO ${versionsTbl} (key, version, type, value, author, note, archived, updated_at)
+             VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7, $8)
              ON CONFLICT (key, version) DO NOTHING`,
             [
               key,
@@ -115,6 +116,7 @@ export function createPostgresAdapter({
               JSON.stringify(entry.value),
               entry.author,
               entry.note || '',
+              Boolean(entry.archived),
               entry.updatedAt
             ]
           );
@@ -128,7 +130,7 @@ export function createPostgresAdapter({
       }
     },
 
-    async saveAtomic({ key, type, value, expectedVersion, author, note, updatedAt }) {
+    async saveAtomic({ key, type, value, expectedVersion, author, note, archived = false, updatedAt }) {
       const client = await pool.connect();
       try {
         await client.query('BEGIN');
@@ -151,7 +153,7 @@ export function createPostgresAdapter({
           let current = null;
           if (actualVersion > 0) {
             const curRes = await client.query(
-              `SELECT key, version, type, value, author, note, updated_at
+              `SELECT key, version, type, value, author, note, archived, updated_at
                FROM ${versionsTbl}
                WHERE key = $1 AND version = $2`,
               [key, actualVersion]
@@ -164,9 +166,9 @@ export function createPostgresAdapter({
 
         const nextVersion = actualVersion + 1;
         await client.query(
-          `INSERT INTO ${versionsTbl} (key, version, type, value, author, note, updated_at)
-           VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7)`,
-          [key, nextVersion, type, JSON.stringify(value), author, note, updatedAt]
+          `INSERT INTO ${versionsTbl} (key, version, type, value, author, note, archived, updated_at)
+           VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7, $8)`,
+          [key, nextVersion, type, JSON.stringify(value), author, note, Boolean(archived), updatedAt]
         );
         await client.query(
           `UPDATE ${keysTbl} SET current_version = $2, updated_at = $3 WHERE key = $1`,
@@ -174,7 +176,7 @@ export function createPostgresAdapter({
         );
 
         await client.query('COMMIT');
-        return { key, type, value, version: nextVersion, author, note, updatedAt };
+        return { key, type, value, version: nextVersion, author, note, archived: Boolean(archived), updatedAt };
       } catch (err) {
         if (!(err instanceof ConflictError)) {
           await client.query('ROLLBACK').catch(() => {});

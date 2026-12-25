@@ -1,6 +1,6 @@
 {
   "name": "inplace-cms",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Zero-dependency inline editing primitives, optimistic concurrency control (OCC) versioning, HTTP handler, React components, and MCP server for existing web apps.",
   "type": "module",
   "license": "MIT",

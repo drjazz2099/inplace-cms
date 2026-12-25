@@ -14,6 +14,7 @@ CREATE TABLE IF NOT EXISTS inplace_cms_versions (
   value JSONB NOT NULL,
   author TEXT NOT NULL,
   note TEXT NOT NULL DEFAULT '',
+  archived BOOLEAN NOT NULL DEFAULT FALSE,
   updated_at TIMESTAMPTZ NOT NULL,
   PRIMARY KEY (key, version)
 );

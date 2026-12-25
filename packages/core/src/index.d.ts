@@ -19,6 +19,7 @@ export interface ContentRecord<T = unknown> {
   version: number;
   author: string;
   note: string;
+  archived?: boolean;
   updatedAt: string;
 }
 
@@ -72,6 +73,8 @@ export class NotFoundError extends CmsError {
 
 export function validateKey(key: string): string;
 export function isSafeUrl(url: string): boolean;
+export function escapeHtml(input: unknown): string;
+export function renderSafeMarkdown(markdown: string): string;
 export function validateContentValue(type: ContentType, value: unknown): unknown;
 export function diffValues(fromValue: unknown, toValue: unknown): DiffHunk[];
 
@@ -79,7 +82,12 @@ export function createMemoryAdapter(initialEntries?: Record<string, ContentRecor
 export function createJsonFileAdapter(filePath: string): StorageAdapter & { filePath: string };
 
 export interface CmsStore {
-  list(): Promise<Record<string, ContentRecord>>;
+  list(options?: { includeArchived?: boolean }): Promise<Record<string, ContentRecord>>;
+  resolveLocale<T = unknown>(input: {
+    key: string;
+    locale?: string;
+    fallbackLocale?: string;
+  }): Promise<ContentRecord<T> | null>;
   get<T = unknown>(key: string): Promise<ContentRecord<T> | null>;
   save<T = unknown>(input: {
     key: string;
@@ -88,6 +96,7 @@ export interface CmsStore {
     expectedVersion: number;
     author?: string;
     note?: string;
+    archived?: boolean;
   }): Promise<ContentRecord<T>>;
   listVersions<T = unknown>(key: string): Promise<ContentRecord<T>[]>;
   getVersion<T = unknown>(key: string, version: number): Promise<ContentRecord<T>>;
@@ -95,6 +104,18 @@ export interface CmsStore {
   rollback<T = unknown>(input: {
     key: string;
     targetVersion: number;
+    expectedVersion: number;
+    author?: string;
+    note?: string;
+  }): Promise<ContentRecord<T>>;
+  archive<T = unknown>(input: {
+    key: string;
+    expectedVersion: number;
+    author?: string;
+    note?: string;
+  }): Promise<ContentRecord<T>>;
+  restore<T = unknown>(input: {
+    key: string;
     expectedVersion: number;
     author?: string;
     note?: string;

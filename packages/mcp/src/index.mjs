@@ -73,6 +73,34 @@ export const CMS_MCP_TOOLS = [
       required: ['key', 'targetVersion', 'expectedVersion'],
       additionalProperties: false
     }
+  },
+  {
+    name: 'cms_archive_content',
+    description: 'Soft-delete a content key by appending an archived version (history is preserved).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        key: { type: 'string' },
+        expectedVersion: { type: 'integer', minimum: 1 },
+        note: { type: 'string' }
+      },
+      required: ['key', 'expectedVersion'],
+      additionalProperties: false
+    }
+  },
+  {
+    name: 'cms_restore_content',
+    description: 'Restore an archived content key by appending an active version.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        key: { type: 'string' },
+        expectedVersion: { type: 'integer', minimum: 1 },
+        note: { type: 'string' }
+      },
+      required: ['key', 'expectedVersion'],
+      additionalProperties: false
+    }
   }
 ];
 
@@ -135,6 +163,26 @@ export function createCmsMcpServer({ store, author = 'mcp-agent', serverName = '
         const record = await store.rollback({
           key: args.key,
           targetVersion: args.targetVersion,
+          expectedVersion: args.expectedVersion,
+          author,
+          note: args.note
+        });
+        return toolResult(record);
+      }
+
+      if (name === 'cms_archive_content') {
+        const record = await store.archive({
+          key: args.key,
+          expectedVersion: args.expectedVersion,
+          author,
+          note: args.note
+        });
+        return toolResult(record);
+      }
+
+      if (name === 'cms_restore_content') {
+        const record = await store.restore({
+          key: args.key,
           expectedVersion: args.expectedVersion,
           author,
           note: args.note

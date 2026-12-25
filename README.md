@@ -2,7 +2,9 @@
 
 [![CI](https://github.com/drjazz2099/inplace-cms/actions/workflows/ci.yml/badge.svg)](https://github.com/drjazz2099/inplace-cms/actions/workflows/ci.yml)
 
-Zero-dependency inline editing primitives, optimistic concurrency control (OCC) versioning, a framework-agnostic HTTP handler, React components, a PostgreSQL adapter, and an MCP stdio server for existing web apps.
+Zero-dependency inline editing primitives, optimistic concurrency control (OCC) versioning (`ETag` / `If-Match` + `expectedVersion`), soft-delete archive/restore, locale fallback, safe Markdown preview, a framework-agnostic HTTP handler, React components, a PostgreSQL adapter, and an MCP stdio server for existing web apps.
+
+![inplace-cms architecture preview](docs/preview.svg)
 
 Instead of moving your site into a separate headless CMS dashboard, `inplace-cms` puts lightweight edit surfaces directly onto the pages you already render. Every write checks `expectedVersion`, appends an immutable version entry, and exposes the exact same content keys to AI agents over MCP without letting anyone silently overwrite anyone else.
 
@@ -64,12 +66,14 @@ Built-in adapters: `createMemoryAdapter()` and `createJsonFileAdapter(filePath)`
 Works directly with `node:http` or Express (`app.use('/api/cms', handler)` with `basePath: ''`).
 
 Routes:
-- `GET /content`
-- `GET /content/:key`
-- `PUT /content/:key` (requires `expectedVersion`; returns `409` on conflict)
+- `GET /content` (supports `?includeArchived=true`)
+- `GET /content/:key` (emits `ETag: "v<n>"`; supports `?locale=de&fallbackLocale=en`)
+- `PUT /content/:key` (accepts `If-Match: "v<n>"` -> `412` on mismatch, or body `expectedVersion` -> `409` on conflict)
 - `GET /content/:key/versions`
 - `GET /content/:key/diff?from=1&to=2`
 - `POST /content/:key/rollback`
+- `POST /content/:key/archive` (soft-delete, appends archived version)
+- `POST /content/:key/restore` (restores archived key)
 
 ```js
 import { createCmsHandler } from 'inplace-cms/http';
@@ -110,6 +114,8 @@ Exposed tools:
 - `cms_list_versions`
 - `cms_diff_versions`
 - `cms_rollback`
+- `cms_archive_content`
+- `cms_restore_content`
 
 ### 5. PostgreSQL adapter (`inplace-cms/postgres`)
 
@@ -136,9 +142,9 @@ const store = createCmsStore({ adapter });
 
 ## Roadmap
 
-- `v0.1` (current): Core store, OCC, diffs, rollback, atomic JSON adapter, transactional Postgres adapter, HTTP handler, React primitives, MCP stdio server, CI, and live demo.
-- `v0.2`: `ETag` / `If-Match` HTTP header support, Markdown preview helpers, and soft-delete / archive.
-- `v0.3`: Optional MCP Apps preview UI (`page-preview` and `media-picker`).
+- `v0.1`: Core store, OCC, diffs, rollback, atomic JSON adapter, transactional Postgres adapter, HTTP handler, React primitives, MCP stdio server, CI, and live demo.
+- `v0.2` (current): `ETag` / `If-Match` conditional headers (`412`), soft-delete `archive` / `restore` across all adapters + MCP, locale fallback (`key@locale`), `renderSafeMarkdown()`, and architecture preview SVG.
+- `v0.3`: Optional draft/publish workflow and MCP Apps preview UI (`page-preview` and `media-picker`).
 
 ## Licence
 

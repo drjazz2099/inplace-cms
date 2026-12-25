@@ -66,6 +66,24 @@ test('MCP server handles initialize, tools/list, OCC updates, and rollback', asy
   const rolledPayload = JSON.parse(rolled.result.content[0].text);
   assert.equal(rolledPayload.version, 3);
   assert.equal(rolledPayload.value, 'Human headline');
+
+  const archived = await mcp.handleMessage({
+    jsonrpc: '2.0',
+    id: 6,
+    method: 'tools/call',
+    params: { name: 'cms_archive_content', arguments: { key: 'hero.headline', expectedVersion: 3 } }
+  });
+  assert.equal(archived.result.isError, false);
+  assert.equal(JSON.parse(archived.result.content[0].text).archived, true);
+
+  const restored = await mcp.handleMessage({
+    jsonrpc: '2.0',
+    id: 7,
+    method: 'tools/call',
+    params: { name: 'cms_restore_content', arguments: { key: 'hero.headline', expectedVersion: 4 } }
+  });
+  assert.equal(restored.result.isError, false);
+  assert.equal(JSON.parse(restored.result.content[0].text).archived, false);
 });
 
 test('MCP stdio CLI preserves strict request ordering over pipes', async () => {

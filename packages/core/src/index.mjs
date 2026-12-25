@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
 
-const KEY_PATTERN = /^[a-z0-9][a-z0-9._:/-]{0,127}$/i;
+const KEY_PATTERN = /^[a-z0-9][a-z0-9._:@/-]{0,127}$/i;
 const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 const MAX_VALUE_BYTES = 128 * 1024;
 
@@ -67,6 +67,70 @@ export function isSafeUrl(url) {
   } catch {
     return false;
   }
+}
+
+export function escapeHtml(input) {
+  return String(input ?? '')
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
+}
+
+/**
+ * Minimal, XSS-safe Markdown-to-HTML renderer for inline previews.
+ * Escapes all raw HTML first and validates link URLs through isSafeUrl().
+ */
+export function renderSafeMarkdown(markdown) {
+  const escaped = escapeHtml(markdown);
+  const inline = (line) =>
+    line
+      .replace(/`([^`]+)`/g, '<code>$1</code>')
+      .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+      .replace(/\*([^*]+)\*/g, '<em>$1</em>')
+      .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_m, label, rawUrl) => {
+        const unescapedUrl = rawUrl.replaceAll('&amp;', '&');
+        if (!isSafeUrl(unescapedUrl)) return label;
+        return `<a href="${escapeHtml(unescapedUrl)}">${label}</a>`;
+      });
+
+  const blocks = [];
+  let inList = false;
+  const closeList = () => {
+    if (inList) {
+      blocks.push('</ul>');
+      inList = false;
+    }
+  };
+
+  for (const rawLine of escaped.split('\n')) {
+    const line = rawLine.trimEnd();
+    if (!line.trim()) {
+      closeList();
+      continue;
+    }
+    const hMatch = line.match(/^(#{1,3})\s+(.*)$/);
+    if (hMatch) {
+      closeList();
+      const level = hMatch[1].length;
+      blocks.push(`<h${level}>${inline(hMatch[2])}</h${level}>`);
+      continue;
+    }
+    const liMatch = line.match(/^[-*]\s+(.*)$/);
+    if (liMatch) {
+      if (!inList) {
+        blocks.push('<ul>');
+        inList = true;
+      }
+      blocks.push(`<li>${inline(liMatch[1])}</li>`);
+      continue;
+    }
+    closeList();
+    blocks.push(`<p>${inline(line)}</p>`);
+  }
+  closeList();
+  return blocks.join('\n');
 }
 
 export function validateContentValue(type, value) {
@@ -270,16 +334,32 @@ export function createCmsStore({ adapter = createMemoryAdapter(), now = () => ne
   }
 
   return {
-    async list() {
+    async list({ includeArchived = false } = {}) {
       const all = await adapter.readAll();
       const out = {};
       for (const key of Object.keys(all).sort()) {
         const versions = all[key];
         if (Array.isArray(versions) && versions.length > 0) {
-          out[key] = clone(versions[versions.length - 1]);
+          const latest = versions[versions.length - 1];
+          if (!includeArchived && latest.archived) continue;
+          out[key] = clone(latest);
         }
       }
       return out;
+    },
+
+    async resolveLocale({ key, locale, fallbackLocale = 'en' }) {
+      validateKey(key);
+      if (locale) {
+        const localized = await this.get(`${key}@${locale}`);
+        if (localized && !localized.archived) return localized;
+      }
+      if (fallbackLocale && fallbackLocale !== locale) {
+        const fallback = await this.get(`${key}@${fallbackLocale}`);
+        if (fallback && !fallback.archived) return fallback;
+      }
+      const base = await this.get(key);
+      return base && !base.archived ? base : null;
     },
 
     async get(key) {
@@ -289,7 +369,7 @@ export function createCmsStore({ adapter = createMemoryAdapter(), now = () => ne
       return clone(versions[versions.length - 1]);
     },
 
-    async save({ key, type = 'text', value, expectedVersion, author = 'unknown', note = '' }) {
+    async save({ key, type = 'text', value, expectedVersion, author = 'unknown', note = '', archived = false }) {
       validateKey(key);
       if (!Number.isInteger(expectedVersion) || expectedVersion < 0) {
         throw new ValidationError('expectedVersion must be a non-negative integer (use 0 when creating a new key).');
@@ -304,6 +384,7 @@ export function createCmsStore({ adapter = createMemoryAdapter(), now = () => ne
           expectedVersion,
           author: typeof author === 'string' && author.trim() ? author.trim() : 'unknown',
           note: typeof note === 'string' ? note.slice(0, 280) : '',
+          archived: Boolean(archived),
           updatedAt: now()
         });
       }
@@ -324,6 +405,7 @@ export function createCmsStore({ adapter = createMemoryAdapter(), now = () => ne
           version: actualVersion + 1,
           author: typeof author === 'string' && author.trim() ? author.trim() : 'unknown',
           note: typeof note === 'string' ? note.slice(0, 280) : '',
+          archived: Boolean(archived),
           updatedAt: now()
         };
 
@@ -373,6 +455,40 @@ export function createCmsStore({ adapter = createMemoryAdapter(), now = () => ne
         expectedVersion,
         author,
         note: note ?? `Rollback to v${targetVersion}`
+      });
+    },
+
+    async archive({ key, expectedVersion, author = 'unknown', note }) {
+      validateKey(key);
+      const current = await this.get(key);
+      if (!current) {
+        throw new NotFoundError(`Content key "${key}" not found.`, { key });
+      }
+      return this.save({
+        key,
+        type: current.type,
+        value: current.value,
+        expectedVersion,
+        author,
+        note: note ?? 'Archived',
+        archived: true
+      });
+    },
+
+    async restore({ key, expectedVersion, author = 'unknown', note }) {
+      validateKey(key);
+      const current = await this.get(key);
+      if (!current) {
+        throw new NotFoundError(`Content key "${key}" not found.`, { key });
+      }
+      return this.save({
+        key,
+        type: current.type,
+        value: current.value,
+        expectedVersion,
+        author,
+        note: note ?? 'Restored',
+        archived: false
       });
     },
 

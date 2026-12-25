@@ -2,14 +2,26 @@ import { CmsError, ValidationError } from '../../core/src/index.mjs';
 
 const DEFAULT_MAX_BODY_BYTES = 256 * 1024;
 
-function sendJson(res, status, payload) {
+function sendJson(res, status, payload, extraHeaders = {}) {
   const body = JSON.stringify(payload);
   res.writeHead(status, {
     'content-type': 'application/json; charset=utf-8',
     'cache-control': 'no-store',
-    'content-length': Buffer.byteLength(body, 'utf8')
+    'content-length': Buffer.byteLength(body, 'utf8'),
+    ...extraHeaders
   });
   res.end(body);
+}
+
+function formatEtag(version) {
+  return `"v${version}"`;
+}
+
+function parseIfMatch(headerValue) {
+  if (typeof headerValue !== 'string' || !headerValue.trim()) return null;
+  const cleaned = headerValue.trim().replace(/^W\//i, '').replace(/^"|"$/g, '').replace(/^v/i, '');
+  if (!/^\d+$/.test(cleaned)) return NaN;
+  return Number(cleaned);
 }
 
 function readJsonBody(req, maxBodyBytes) {
@@ -88,12 +100,14 @@ export function createCmsHandler({
     const subPath = prefix ? pathname.slice(prefix.length) : pathname;
     const method = (req.method || 'GET').toUpperCase();
 
+    let usedIfMatch = false;
     try {
       // GET /content
       if (subPath === '/content' && method === 'GET') {
         const auth = await checkAuth(req, 'read', null);
         if (!auth.allowed) return sendJson(res, 403, { error: auth.reason }), true;
-        const items = await store.list();
+        const includeArchived = url.searchParams.get('includeArchived') === 'true';
+        const items = await store.list({ includeArchived });
         return sendJson(res, 200, { items }), true;
       }
 
@@ -126,14 +140,61 @@ export function createCmsHandler({
         const auth = await checkAuth(req, 'write', key);
         if (!auth.allowed) return sendJson(res, 403, { error: auth.reason }), true;
         const body = await readJsonBody(req, maxBodyBytes);
+        const ifMatch = parseIfMatch(req.headers?.['if-match']);
+        if (Number.isNaN(ifMatch)) {
+          return sendJson(res, 400, { error: 'Invalid If-Match header.' }), true;
+        }
+        usedIfMatch = ifMatch !== null;
         const record = await store.rollback({
           key,
           targetVersion: body.targetVersion,
-          expectedVersion: body.expectedVersion,
+          expectedVersion: ifMatch !== null ? ifMatch : body.expectedVersion,
           author: body.author || auth.author,
           note: body.note
         });
-        return sendJson(res, 200, record), true;
+        return sendJson(res, 200, record, { etag: formatEtag(record.version) }), true;
+      }
+
+      // POST /content/:key/archive
+      const archiveMatch = subPath.match(/^\/content\/([^/]+)\/archive$/);
+      if (archiveMatch && method === 'POST') {
+        const key = decodeURIComponent(archiveMatch[1]);
+        const auth = await checkAuth(req, 'write', key);
+        if (!auth.allowed) return sendJson(res, 403, { error: auth.reason }), true;
+        const body = await readJsonBody(req, maxBodyBytes);
+        const ifMatch = parseIfMatch(req.headers?.['if-match']);
+        if (Number.isNaN(ifMatch)) {
+          return sendJson(res, 400, { error: 'Invalid If-Match header.' }), true;
+        }
+        usedIfMatch = ifMatch !== null;
+        const record = await store.archive({
+          key,
+          expectedVersion: ifMatch !== null ? ifMatch : body.expectedVersion,
+          author: body.author || auth.author,
+          note: body.note
+        });
+        return sendJson(res, 200, record, { etag: formatEtag(record.version) }), true;
+      }
+
+      // POST /content/:key/restore
+      const restoreMatch = subPath.match(/^\/content\/([^/]+)\/restore$/);
+      if (restoreMatch && method === 'POST') {
+        const key = decodeURIComponent(restoreMatch[1]);
+        const auth = await checkAuth(req, 'write', key);
+        if (!auth.allowed) return sendJson(res, 403, { error: auth.reason }), true;
+        const body = await readJsonBody(req, maxBodyBytes);
+        const ifMatch = parseIfMatch(req.headers?.['if-match']);
+        if (Number.isNaN(ifMatch)) {
+          return sendJson(res, 400, { error: 'Invalid If-Match header.' }), true;
+        }
+        usedIfMatch = ifMatch !== null;
+        const record = await store.restore({
+          key,
+          expectedVersion: ifMatch !== null ? ifMatch : body.expectedVersion,
+          author: body.author || auth.author,
+          note: body.note
+        });
+        return sendJson(res, 200, record, { etag: formatEtag(record.version) }), true;
       }
 
       // GET | PUT /content/:key
@@ -144,34 +205,44 @@ export function createCmsHandler({
         if (method === 'GET') {
           const auth = await checkAuth(req, 'read', key);
           if (!auth.allowed) return sendJson(res, 403, { error: auth.reason }), true;
-          const record = await store.get(key);
+          const locale = url.searchParams.get('locale');
+          const fallbackLocale = url.searchParams.get('fallbackLocale') || 'en';
+          const record = locale
+            ? await store.resolveLocale({ key, locale, fallbackLocale })
+            : await store.get(key);
           if (!record) return sendJson(res, 404, { error: `Content key "${key}" not found.` }), true;
-          return sendJson(res, 200, record), true;
+          return sendJson(res, 200, record, { etag: formatEtag(record.version) }), true;
         }
 
         if (method === 'PUT') {
           const auth = await checkAuth(req, 'write', key);
           if (!auth.allowed) return sendJson(res, 403, { error: auth.reason }), true;
           const body = await readJsonBody(req, maxBodyBytes);
+          const ifMatch = parseIfMatch(req.headers?.['if-match']);
+          if (Number.isNaN(ifMatch)) {
+            return sendJson(res, 400, { error: 'Invalid If-Match header.' }), true;
+          }
+          usedIfMatch = ifMatch !== null;
           const record = await store.save({
             key,
             type: body.type || 'text',
             value: body.value,
-            expectedVersion: body.expectedVersion,
+            expectedVersion: ifMatch !== null ? ifMatch : body.expectedVersion,
             author: body.author || auth.author,
             note: body.note || ''
           });
-          return sendJson(res, 200, record), true;
+          return sendJson(res, 200, record, { etag: formatEtag(record.version) }), true;
         }
       }
 
       return sendJson(res, 404, { error: `No CMS route for ${method} ${subPath}` }), true;
     } catch (err) {
       if (err instanceof CmsError) {
-        const status = err.status || 400;
+        const isPrecondition = err.code === 'VERSION_CONFLICT' && usedIfMatch;
+        const status = isPrecondition ? 412 : err.status || 400;
         const payload = {
           error: err.message,
-          code: err.code,
+          code: isPrecondition ? 'PRECONDITION_FAILED' : err.code,
           ...(err.code === 'VERSION_CONFLICT'
             ? {
                 key: err.key,
@@ -181,7 +252,9 @@ export function createCmsHandler({
               }
             : {})
         };
-        return sendJson(res, status, payload), true;
+        const headers =
+          err.code === 'VERSION_CONFLICT' && err.current ? { etag: formatEtag(err.current.version) } : {};
+        return sendJson(res, status, payload, headers), true;
       }
       return sendJson(res, 500, { error: 'Internal CMS error.' }), true;
     }
