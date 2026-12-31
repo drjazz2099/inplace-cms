@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/drjazz2099/inplace-cms/actions/workflows/ci.yml/badge.svg)](https://github.com/drjazz2099/inplace-cms/actions/workflows/ci.yml)
 
-Zero-dependency inline editing primitives, optimistic concurrency control (OCC) versioning (`ETag` / `If-Match` + `expectedVersion`), soft-delete archive/restore, locale fallback, safe Markdown preview, a framework-agnostic HTTP handler, React components, a PostgreSQL adapter, and an MCP stdio server for existing web apps.
+Zero-dependency inline editing primitives, optimistic concurrency control (OCC) versioning (`ETag` / `If-Match` + `expectedVersion`), soft-delete archive/restore, locale fallback, safe Markdown preview, a two-stage editorial content critic, an analytics hotspot & version-impact agent, a framework-agnostic HTTP handler, React components, a PostgreSQL adapter, and an MCP stdio server for existing web apps.
 
 ![inplace-cms architecture preview](docs/preview.svg)
 
@@ -74,6 +74,9 @@ Routes:
 - `POST /content/:key/rollback`
 - `POST /content/:key/archive` (soft-delete, appends archived version)
 - `POST /content/:key/restore` (restores archived key)
+- `POST /content/:key/critique` (editorial humanness/clarity/impact critique; fail-closed editor auth)
+- `GET /analytics/hotspots?days=14` (high/low traffic & bounce quadrants mapped to CMS keys; fail-closed editor auth)
+- `GET /analytics/impact/:key?path=/&windowDays=7` (before/after bounce & traffic delta around a version edit)
 
 ```js
 import { createCmsHandler } from 'inplace-cms/http';
@@ -98,6 +101,8 @@ Minimal peer-dependency React 18/19 components:
 - `<EditableLink contentKey fallback />`
 - `<EditableImage contentKey fallback onUpload />`
 - `<VersionHistoryPanel contentKey />`
+- `<ContentCritiquePanel contentKey draftValue onApplySuggestion />`
+- `<AnalyticsHotspotsPanel days onSelectKey />`
 
 ### 4. MCP stdio server (`inplace-cms/mcp`)
 
@@ -116,6 +121,9 @@ Exposed tools:
 - `cms_rollback`
 - `cms_archive_content`
 - `cms_restore_content`
+- `cms_critique_content`
+- `cms_analytics_hotspots` *(when an `analytics` agent is passed to `createCmsMcpServer`)*
+- `cms_version_impact` *(when an `analytics` agent is passed to `createCmsMcpServer`)*
 
 ### 5. PostgreSQL adapter (`inplace-cms/postgres`)
 
@@ -131,6 +139,52 @@ const adapter = createPostgresAdapter({ pool });
 await adapter.ensureSchema();
 
 const store = createCmsStore({ adapter });
+```
+
+### 6. Editorial content critic (`inplace-cms/critic`)
+
+Two-stage quality gate with zero runtime dependencies:
+- **Stage 1 (`lintContent`):** Instant 0-token deterministic checks for AI-slop clichés, generic CTAs, filler/hedge density, passive voice, punctuation tells, and mobile length budgets.
+- **Stage 2 (`createContentCritic({ complete })`):** Optional pluggable LLM callback (`(prompt, ctx) => Promise<string>`) returning blended Humanness / Clarity / Impact scores plus a non-mutating `proposal` pinned to `expectedVersion`.
+
+```js
+import { createContentCritic } from 'inplace-cms/critic';
+
+const critic = createContentCritic({
+  brandVoice: 'Direct, concrete, local, zero corporate fluff.',
+  complete: async (prompt) => myLlmClient.complete(prompt) // optional
+});
+
+const report = await critic.critiqueDraft({
+  key: 'hero.cta',
+  type: 'link',
+  value: { label: 'Explore Now', href: '/events' },
+  expectedVersion: 2
+});
+```
+
+### 7. Editorial analytics agent (`inplace-cms/analytics`)
+
+Provider-agnostic traffic & bounce hotspot detector with built-in zero-dependency adapters for **PostHog** (HogQL Query API), **Plausible**, and **Mock** fixtures. Computes deterministic quadrants (`fix-first`, `surging`, `hidden-gem`, `performing`, `stale`) in code, maps paths onto editable CMS keys, and measures before/after version impact around any edit timestamp.
+
+```js
+import { createAnalyticsAgent, createPostHogAdapter } from 'inplace-cms/analytics';
+
+const analytics = createAnalyticsAgent({
+  store,
+  adapter: createPostHogAdapter({
+    host: 'https://us.posthog.com',
+    projectId: process.env.POSTHOG_PROJECT_ID,
+    apiKey: process.env.POSTHOG_API_KEY
+  }),
+  keyMap: {
+    '/': ['hero.headline', 'hero.subhead', 'hero.cta'],
+    '/events': ['events.headline']
+  }
+});
+
+const hotspots = await analytics.analyzeHotspots({ days: 14 });
+const impact = await analytics.measureVersionImpact({ key: 'hero.headline', windowDays: 7 });
 ```
 
 ## Security Defaults

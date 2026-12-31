@@ -1,7 +1,7 @@
 {
   "name": "inplace-cms",
-  "version": "0.2.0",
-  "description": "Zero-dependency inline editing primitives, optimistic concurrency control (OCC) versioning, HTTP handler, React components, and MCP server for existing web apps.",
+  "version": "0.3.0",
+  "description": "Zero-dependency inline editing primitives, optimistic concurrency control (OCC) versioning, content critic, editorial analytics hotspots, HTTP handler, React components, and MCP server for existing web apps.",
   "type": "module",
   "license": "MIT",
   "author": "Jazz Kang <drjazz@hotmail.com>",
@@ -48,6 +48,14 @@
     "./postgres": {
       "types": "./packages/postgres/src/index.d.ts",
       "import": "./packages/postgres/src/index.mjs"
+    },
+    "./critic": {
+      "types": "./packages/critic/src/index.d.ts",
+      "import": "./packages/critic/src/index.mjs"
+    },
+    "./analytics": {
+      "types": "./packages/analytics/src/index.d.ts",
+      "import": "./packages/analytics/src/index.mjs"
     }
   },
   "bin": {

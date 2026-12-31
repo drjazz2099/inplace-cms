@@ -1,5 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { CmsStore } from '../../core/src/index.d.ts';
+import type { ContentCritic } from '../../critic/src/index.d.ts';
+import type { AnalyticsAgent } from '../../analytics/src/index.d.ts';
 
 export type AuthorizeResult =
   | boolean
@@ -19,4 +21,6 @@ export function createCmsHandler(options: {
   basePath?: string;
   authorize?: AuthorizeFn;
   maxBodyBytes?: number;
+  critic?: ContentCritic | false | null;
+  analytics?: AnalyticsAgent | null;
 }): (req: IncomingMessage, res: ServerResponse, next?: () => void) => Promise<boolean>;

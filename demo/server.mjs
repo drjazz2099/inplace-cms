@@ -4,6 +4,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createCmsStore, createJsonFileAdapter } from '../packages/core/src/index.mjs';
 import { createCmsHandler } from '../packages/http/src/index.mjs';
+import { createContentCritic } from '../packages/critic/src/index.mjs';
+import { createAnalyticsAgent, createMockAnalyticsAdapter } from '../packages/analytics/src/index.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const port = Number(process.env.PORT || 4040);
@@ -41,11 +43,33 @@ await store.seed([
   }
 ]);
 
+const critic = createContentCritic({
+  brandVoice: 'Direct, concrete, human, zero marketing fluff.'
+});
+
+const analytics = createAnalyticsAgent({
+  store,
+  adapter: createMockAnalyticsAdapter({
+    pages: [
+      { path: '/', views: 4820, uniqueVisitors: 3410, bounceRate: 0.68, deltaViewsPct: 12 },
+      { path: '/events', views: 1960, uniqueVisitors: 1620, bounceRate: 0.54, deltaViewsPct: 86 },
+      { path: '/guides/parking', views: 410, uniqueVisitors: 380, bounceRate: 0.28, deltaViewsPct: 9 },
+      { path: '/archive-2023', views: 42, uniqueVisitors: 39, bounceRate: 0.81, deltaViewsPct: -22 }
+    ]
+  }),
+  keyMap: {
+    '/': ['hero.headline', 'hero.subhead', 'hero.cta'],
+    '/events': ['feature.note']
+  }
+});
+
 // Local demo only: allows writes without auth and trusts an x-demo-author header.
 // In production, replace this with your session or token verification.
 const cmsHandler = createCmsHandler({
   store,
   basePath: '/api/cms',
+  critic,
+  analytics,
   authorize: (req, action) => {
     if (action === 'read') return { allowed: true };
     const author = String(req.headers['x-demo-author'] || 'local-editor').slice(0, 64);

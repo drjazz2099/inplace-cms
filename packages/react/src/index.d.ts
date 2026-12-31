@@ -1,5 +1,7 @@
 import type { ReactNode } from 'react';
 import type { ContentRecord, ContentType, ImageValue, LinkValue, VersionDiff } from '../../core/src/index.d.ts';
+import type { CritiqueReport, EditorialSlot } from '../../critic/src/index.d.ts';
+import type { EnrichedHotspot, HotspotReport, VersionImpactReport } from '../../analytics/src/index.d.ts';
 
 export interface ContentClient {
   list(): Promise<Record<string, ContentRecord>>;
@@ -19,6 +21,15 @@ export interface ContentClient {
     expectedVersion: number;
     note?: string;
   }): Promise<ContentRecord>;
+  critique<T = unknown>(
+    key: string,
+    draft?: { value?: T; type?: ContentType; slot?: EditorialSlot; brandVoice?: string }
+  ): Promise<CritiqueReport<T>>;
+  getHotspots(options?: { days?: number; limit?: number }): Promise<HotspotReport>;
+  getVersionImpact(
+    key: string,
+    options?: { path?: string; windowDays?: number; targetVersion?: number }
+  ): Promise<VersionImpactReport>;
 }
 
 export function createHttpContentClient(options?: {
@@ -68,3 +79,15 @@ export function EditableImage(props: {
 }): ReactNode;
 
 export function VersionHistoryPanel(props: { contentKey: string }): ReactNode;
+
+export function ContentCritiquePanel<T = unknown>(props: {
+  contentKey: string;
+  draftValue?: T;
+  type?: ContentType;
+  onApplySuggestion?: (suggestedValue: T, expectedVersion: number) => void;
+}): ReactNode;
+
+export function AnalyticsHotspotsPanel(props: {
+  days?: number;
+  onSelectKey?: (key: string, hotspot: EnrichedHotspot) => void;
+}): ReactNode;

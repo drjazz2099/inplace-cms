@@ -66,6 +66,21 @@ export function createHttpContentClient({ basePath = '/api/cms', headers = {} } 
         method: 'POST',
         body: JSON.stringify({ targetVersion, expectedVersion, note })
       });
+    },
+    async critique(key, draft = {}) {
+      return request(`/content/${encodeURIComponent(key)}/critique`, {
+        method: 'POST',
+        body: JSON.stringify(draft)
+      });
+    },
+    async getHotspots({ days = 14, limit = 20 } = {}) {
+      return request(`/analytics/hotspots?days=${encodeURIComponent(days)}&limit=${encodeURIComponent(limit)}`);
+    },
+    async getVersionImpact(key, { path, windowDays = 7, targetVersion } = {}) {
+      const qs = new URLSearchParams({ windowDays: String(windowDays) });
+      if (path) qs.set('path', path);
+      if (targetVersion) qs.set('targetVersion', String(targetVersion));
+      return request(`/analytics/impact/${encodeURIComponent(key)}?${qs.toString()}`);
     }
   };
 }
@@ -485,6 +500,158 @@ export function VersionHistoryPanel({ contentKey }) {
             .map((h) => `${h.type === 'add' ? '+' : h.type === 'remove' ? '-' : ' '} ${h.line}`)
             .join('\n')}
         </pre>
+      )}
+    </div>
+  );
+}
+
+export function ContentCritiquePanel({ contentKey, draftValue, type, onApplySuggestion }) {
+  const ctx = useContext(ContentContext);
+  const [report, setReport] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState(null);
+
+  const runCritique = useCallback(async () => {
+    if (!ctx?.client?.critique) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const body = draftValue !== undefined ? { value: draftValue, type } : {};
+      setReport(await ctx.client.critique(contentKey, body));
+    } catch (err) {
+      setError(err.message || 'Critique failed.');
+    } finally {
+      setLoading(false);
+    }
+  }, [ctx, contentKey, draftValue, type]);
+
+  if (!ctx?.client) return null;
+
+  return (
+    <div data-cms-critique={contentKey} style={{ border: '1px solid #e5e5e5', padding: 12, marginTop: 12 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+        <strong>Editorial Critique: {contentKey}</strong>
+        <button type="button" onClick={runCritique} disabled={loading}>
+          {loading ? 'Checking…' : 'Critique copy'}
+        </button>
+      </div>
+      {error && <p style={{ color: '#991b1b', fontSize: 13 }}>{error}</p>}
+      {report && (
+        <div style={{ marginTop: 10, fontSize: 13 }}>
+          <p style={{ margin: '0 0 8px' }}>
+            <strong>
+              Grade {report.grade} ({report.score.overall}/100)
+            </strong>{' '}
+            — Humanness {report.score.humanness} · Clarity {report.score.clarity} · Impact {report.score.impact}
+          </p>
+          <p style={{ margin: '0 0 8px', color: '#525252' }}>{report.summary}</p>
+          {report.findings.length > 0 && (
+            <ul style={{ margin: '0 0 8px', paddingLeft: 18 }}>
+              {report.findings.map((f, idx) => (
+                <li key={`${f.id}-${idx}`}>
+                  <strong>[{f.severity}]</strong> {f.message}
+                  {f.suggestion ? ` — ${f.suggestion}` : ''}
+                </li>
+              ))}
+            </ul>
+          )}
+          {report.proposal && (
+            <div style={{ background: '#f5f5f4', padding: 10, border: '1px solid #d4d4d4' }}>
+              <div style={{ fontWeight: 600, marginBottom: 4 }}>Suggested rewrite (base v{report.proposal.expectedVersion}):</div>
+              <div style={{ marginBottom: 6 }}>
+                {typeof report.proposal.suggestedValue === 'string'
+                  ? report.proposal.suggestedValue
+                  : JSON.stringify(report.proposal.suggestedValue)}
+              </div>
+              {report.proposal.rationale && (
+                <div style={{ color: '#525252', marginBottom: 8 }}>{report.proposal.rationale}</div>
+              )}
+              {typeof onApplySuggestion === 'function' && (
+                <button
+                  type="button"
+                  onClick={() => onApplySuggestion(report.proposal.suggestedValue, report.proposal.expectedVersion)}
+                >
+                  Apply suggestion to draft
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function AnalyticsHotspotsPanel({ days = 14, onSelectKey }) {
+  const ctx = useContext(ContentContext);
+  const [report, setReport] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState(null);
+
+  const load = useCallback(async () => {
+    if (!ctx?.client?.getHotspots) return;
+    setLoading(true);
+    setError(null);
+    try {
+      setReport(await ctx.client.getHotspots({ days }));
+    } catch (err) {
+      setError(err.message || 'Failed to load analytics hotspots.');
+    } finally {
+      setLoading(false);
+    }
+  }, [ctx, days]);
+
+  useEffect(() => {
+    load().catch(() => {});
+  }, [load]);
+
+  if (!ctx?.client) return null;
+
+  return (
+    <div data-cms-hotspots style={{ border: '1px solid #e5e5e5', padding: 14 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+        <strong>Editorial Analytics Hotspots ({days}d)</strong>
+        <button type="button" onClick={load} disabled={loading}>
+          {loading ? 'Refreshing…' : 'Refresh'}
+        </button>
+      </div>
+      {error && <p style={{ color: '#991b1b', fontSize: 13 }}>{error}</p>}
+      {report && (
+        <div style={{ marginTop: 10, fontSize: 13 }}>
+          <p style={{ margin: '0 0 10px', color: '#525252' }}>{report.summary}</p>
+          <ul style={{ listStyle: 'none', padding: 0, margin: 0 }}>
+            {report.hotspots.map((spot) => (
+              <li
+                key={spot.path}
+                style={{ borderTop: '1px solid #e5e5e5', padding: '10px 0', display: 'flex', flexDirection: 'column', gap: 4 }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+                  <span>
+                    <strong>{spot.path}</strong> · <code>{spot.quadrant}</code>
+                  </span>
+                  <span>
+                    {spot.views} views · {Math.round(spot.bounceRate * 100)}% bounce
+                  </span>
+                </div>
+                <div style={{ color: '#525252' }}>{spot.recommendedAction}</div>
+                {spot.contentKeys.length > 0 && (
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 2 }}>
+                    {spot.contentKeys.map((entry) => (
+                      <button
+                        key={entry.key}
+                        type="button"
+                        onClick={() => onSelectKey && onSelectKey(entry.key, spot)}
+                      >
+                        Edit {entry.key}
+                        {entry.version ? ` (v${entry.version})` : ''}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
     </div>
   );

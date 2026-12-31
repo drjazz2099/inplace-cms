@@ -1,5 +1,6 @@
 import readline from 'node:readline';
 import { CmsError } from '../../core/src/index.mjs';
+import { createContentCritic } from '../../critic/src/index.mjs';
 
 const PROTOCOL_VERSION = '2025-03-26';
 
@@ -101,6 +102,52 @@ export const CMS_MCP_TOOLS = [
       required: ['key', 'expectedVersion'],
       additionalProperties: false
     }
+  },
+  {
+    name: 'cms_critique_content',
+    description:
+      'Critique a stored content key (or draft value) for humanness, clarity, AI clichés, and CTA impact. Never mutates the store.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        key: { type: 'string' },
+        value: {},
+        type: { type: 'string', enum: ['text', 'markdown', 'link', 'image', 'json'] },
+        slot: { type: 'string', enum: ['cta', 'headline', 'subhead', 'alt', 'body'] },
+        brandVoice: { type: 'string' }
+      },
+      required: ['key'],
+      additionalProperties: false
+    }
+  },
+  {
+    name: 'cms_analytics_hotspots',
+    description:
+      'Identify high/low traffic and bounce-rate hotspots from the configured analytics provider, mapped to editable CMS keys.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        days: { type: 'integer', minimum: 1, maximum: 365 },
+        limit: { type: 'integer', minimum: 1, maximum: 100 }
+      },
+      additionalProperties: false
+    }
+  },
+  {
+    name: 'cms_version_impact',
+    description:
+      'Compare page views and bounce rate before vs. after a CMS version edit to measure whether copy changes improved performance.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        key: { type: 'string' },
+        path: { type: 'string' },
+        targetVersion: { type: 'integer', minimum: 1 },
+        windowDays: { type: 'integer', minimum: 1, maximum: 90 }
+      },
+      required: ['key'],
+      additionalProperties: false
+    }
   }
 ];
 
@@ -114,8 +161,20 @@ function toolResult(payload, isError = false) {
 /**
  * Creates a zero-dependency MCP JSON-RPC 2.0 request handler over any CmsStore.
  */
-export function createCmsMcpServer({ store, author = 'mcp-agent', serverName = 'inplace-cms', version = '0.1.0' }) {
+export function createCmsMcpServer({
+  store,
+  author = 'mcp-agent',
+  serverName = 'inplace-cms',
+  version = '0.3.0',
+  critic = createContentCritic(),
+  analytics = null
+}) {
   if (!store) throw new Error('createCmsMcpServer requires a store.');
+  const availableTools = CMS_MCP_TOOLS.filter((tool) => {
+    if (tool.name === 'cms_critique_content' && !critic) return false;
+    if ((tool.name === 'cms_analytics_hotspots' || tool.name === 'cms_version_impact') && !analytics) return false;
+    return true;
+  });
 
   async function callTool(name, args = {}) {
     try {
@@ -190,6 +249,48 @@ export function createCmsMcpServer({ store, author = 'mcp-agent', serverName = '
         return toolResult(record);
       }
 
+      if (name === 'cms_critique_content') {
+        if (!critic) return toolResult({ error: 'Content critic is disabled on this MCP server.' }, true);
+        const existing = await store.get(args.key);
+        const hasDraft = Object.prototype.hasOwnProperty.call(args, 'value');
+        if (!hasDraft && !existing) {
+          return toolResult({ error: `Key "${args.key}" not found.` }, true);
+        }
+        const report = await critic.critiqueDraft({
+          key: args.key,
+          type: args.type || (existing ? existing.type : 'text'),
+          value: hasDraft ? args.value : existing.value,
+          expectedVersion: existing ? existing.version : 0,
+          slot: args.slot,
+          brandVoice: args.brandVoice
+        });
+        return toolResult(report);
+      }
+
+      if (name === 'cms_analytics_hotspots') {
+        if (!analytics) {
+          return toolResult({ error: 'No analytics agent configured on this MCP server.' }, true);
+        }
+        const report = await analytics.analyzeHotspots({
+          days: args.days ?? 14,
+          limit: args.limit ?? 20
+        });
+        return toolResult(report);
+      }
+
+      if (name === 'cms_version_impact') {
+        if (!analytics) {
+          return toolResult({ error: 'No analytics agent configured on this MCP server.' }, true);
+        }
+        const report = await analytics.measureVersionImpact({
+          key: args.key,
+          path: args.path,
+          targetVersion: args.targetVersion,
+          windowDays: args.windowDays ?? 7
+        });
+        return toolResult(report);
+      }
+
       return toolResult({ error: `Unknown tool: "${name}".` }, true);
     } catch (err) {
       if (err instanceof CmsError) {
@@ -242,7 +343,7 @@ export function createCmsMcpServer({ store, author = 'mcp-agent', serverName = '
     }
 
     if (method === 'tools/list') {
-      return { jsonrpc: '2.0', id, result: { tools: CMS_MCP_TOOLS } };
+      return { jsonrpc: '2.0', id, result: { tools: availableTools } };
     }
 
     if (method === 'tools/call') {

@@ -1,4 +1,5 @@
 import { CmsError, ValidationError } from '../../core/src/index.mjs';
+import { createContentCritic } from '../../critic/src/index.mjs';
 
 const DEFAULT_MAX_BODY_BYTES = 256 * 1024;
 
@@ -74,7 +75,9 @@ export function createCmsHandler({
   store,
   basePath = '/api/cms',
   authorize = defaultAuthorize,
-  maxBodyBytes = DEFAULT_MAX_BODY_BYTES
+  maxBodyBytes = DEFAULT_MAX_BODY_BYTES,
+  critic = createContentCritic(),
+  analytics = null
 }) {
   if (!store) throw new Error('createCmsHandler requires a store.');
   const prefix = normalizeBasePath(basePath);
@@ -131,6 +134,68 @@ export function createCmsHandler({
         const to = Number(url.searchParams.get('to'));
         const diff = await store.diff(key, from, to);
         return sendJson(res, 200, diff), true;
+      }
+
+      // GET /analytics/hotspots?days=14&limit=20
+      if (subPath === '/analytics/hotspots' && method === 'GET') {
+        const auth = await checkAuth(req, 'write', null);
+        if (!auth.allowed) return sendJson(res, 403, { error: auth.reason }), true;
+        if (!analytics) {
+          return sendJson(res, 501, { error: 'No analytics agent configured on this CMS handler.' }), true;
+        }
+        const days = url.searchParams.get('days') ? Number(url.searchParams.get('days')) : 14;
+        const limit = url.searchParams.get('limit') ? Number(url.searchParams.get('limit')) : 20;
+        const report = await analytics.analyzeHotspots({ days, limit });
+        return sendJson(res, 200, report), true;
+      }
+
+      // GET /analytics/impact/:key?path=/&windowDays=7&targetVersion=2
+      const impactMatch = subPath.match(/^\/analytics\/impact\/([^/]+)$/);
+      if (impactMatch && method === 'GET') {
+        const key = decodeURIComponent(impactMatch[1]);
+        const auth = await checkAuth(req, 'write', key);
+        if (!auth.allowed) return sendJson(res, 403, { error: auth.reason }), true;
+        if (!analytics) {
+          return sendJson(res, 501, { error: 'No analytics agent configured on this CMS handler.' }), true;
+        }
+        const pathParam = url.searchParams.get('path') || undefined;
+        const windowDays = url.searchParams.get('windowDays') ? Number(url.searchParams.get('windowDays')) : 7;
+        const targetVersion = url.searchParams.get('targetVersion')
+          ? Number(url.searchParams.get('targetVersion'))
+          : undefined;
+        const report = await analytics.measureVersionImpact({
+          key,
+          path: pathParam,
+          windowDays,
+          targetVersion
+        });
+        return sendJson(res, 200, report), true;
+      }
+
+      // POST /content/:key/critique
+      const critiqueMatch = subPath.match(/^\/content\/([^/]+)\/critique$/);
+      if (critiqueMatch && method === 'POST') {
+        const key = decodeURIComponent(critiqueMatch[1]);
+        const auth = await checkAuth(req, 'write', key);
+        if (!auth.allowed) return sendJson(res, 403, { error: auth.reason }), true;
+        if (!critic) {
+          return sendJson(res, 501, { error: 'Content critic is disabled on this CMS handler.' }), true;
+        }
+        const body = await readJsonBody(req, maxBodyBytes);
+        const existing = await store.get(key);
+        const hasDraftValue = Object.prototype.hasOwnProperty.call(body, 'value');
+        if (!hasDraftValue && !existing) {
+          return sendJson(res, 404, { error: `Content key "${key}" not found.` }), true;
+        }
+        const report = await critic.critiqueDraft({
+          key,
+          type: body.type || (existing ? existing.type : 'text'),
+          value: hasDraftValue ? body.value : existing.value,
+          expectedVersion: existing ? existing.version : 0,
+          slot: body.slot,
+          brandVoice: body.brandVoice
+        });
+        return sendJson(res, 200, report), true;
       }
 
       // POST /content/:key/rollback

@@ -113,8 +113,9 @@
 </head>
 <body>
   <div class="bar">
-    <strong>inplace-cms · v0.1 demo</strong>
+    <strong>inplace-cms · v0.3 demo</strong>
     <button id="toggleEdit" class="primary" type="button">Edit mode: ON</button>
+    <button id="critiqueBtn" type="button">Critique active key</button>
     <button id="simulateConflict" type="button">Simulate concurrent edit</button>
     <button id="refreshBtn" type="button">Refresh</button>
   </div>
@@ -126,6 +127,13 @@
       <div id="ctaSlot"></div>
       <div id="noteSlot" style="margin-top: 28px; color: #525252; font-size: 0.95rem;"></div>
       <div id="editorStatus"></div>
+      <div id="critiqueResult"></div>
+    </section>
+
+    <section class="card history">
+      <h2>Editorial Analytics Hotspots (14d)</h2>
+      <p id="hotspotsSummary" style="margin: 0 0 12px; color: #525252; font-size: 0.9rem;"></p>
+      <ul id="hotspotsList"></ul>
     </section>
 
     <section class="card history">
@@ -183,6 +191,67 @@
         items = res.data.items || {};
         render();
         await loadHistory(historyKey);
+        await loadHotspots();
+      }
+    }
+
+    async function runCritique(key) {
+      const box = document.getElementById('critiqueResult');
+      box.replaceChildren();
+      const targetKey = key || activeKey || historyKey || 'hero.headline';
+      const res = await apiJson(`/content/${encodeURIComponent(targetKey)}/critique`, {
+        method: 'POST',
+        headers: { 'x-demo-author': 'browser-editor' },
+        body: JSON.stringify({})
+      });
+      if (!res.ok) {
+        setStatus(res.data.error || 'Critique failed.', true);
+        return;
+      }
+      const r = res.data;
+      const lines = [
+        el('div', {
+          text: `Critique (${r.key} · ${r.slot}): Grade ${r.grade} (${r.score.overall}/100) — Humanness ${r.score.humanness} · Clarity ${r.score.clarity} · Impact ${r.score.impact}`
+        }),
+        el('div', { style: 'margin-top:6px; color:#525252;', text: r.summary })
+      ];
+      for (const f of r.findings || []) {
+        lines.push(el('div', { style: 'margin-top:4px;', text: `• [${f.severity}] ${f.message}${f.suggestion ? ' — ' + f.suggestion : ''}` }));
+      }
+      box.appendChild(el('div', { className: 'status' }, lines));
+    }
+
+    async function loadHotspots() {
+      const summaryEl = document.getElementById('hotspotsSummary');
+      const listEl = document.getElementById('hotspotsList');
+      listEl.replaceChildren();
+      const res = await apiJson('/analytics/hotspots?days=14', {
+        headers: { 'x-demo-author': 'browser-editor' }
+      });
+      if (!res.ok) return;
+      summaryEl.textContent = res.data.summary || '';
+      for (const spot of res.data.hotspots || []) {
+        const meta = el('span', {
+          className: 'meta',
+          text: `[${spot.quadrant.toUpperCase()}] ${spot.path} — ${spot.views} views, ${Math.round(spot.bounceRate * 100)}% bounce. ${spot.recommendedAction}`
+        });
+        const row = [meta];
+        for (const ck of spot.contentKeys || []) {
+          row.push(el('button', {
+            type: 'button',
+            text: `Edit ${ck.key}`,
+            onClick: () => {
+              editMode = true;
+              activeKey = ck.key;
+              historyKey = ck.key;
+              render();
+              loadHistory(ck.key);
+              runCritique(ck.key);
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }
+          }));
+        }
+        listEl.appendChild(el('li', {}, row));
       }
     }
 
@@ -398,6 +467,7 @@
     });
 
     document.getElementById('refreshBtn').addEventListener('click', loadAll);
+    document.getElementById('critiqueBtn').addEventListener('click', () => runCritique());
 
     document.getElementById('simulateConflict').addEventListener('click', async () => {
       const current = items['hero.headline'];
