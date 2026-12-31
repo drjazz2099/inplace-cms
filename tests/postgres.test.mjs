@@ -116,3 +116,78 @@ test('postgres adapter validates table names and loads customised DDL', async ()
   assert.ok(sql.includes('CREATE TABLE IF NOT EXISTS cms_keys'));
   assert.ok(sql.includes('REFERENCES cms_keys(key)'));
 });
+
+test('postgres adapter supports ensureSchema, readAll, writeKey, Date mapping, and DB error rollbacks', async () => {
+  assert.throws(() => createPostgresAdapter({}), /pg-compatible pool/);
+
+  const pool = createFakePgPool();
+  const adapter = createPostgresAdapter({ pool });
+  await adapter.ensureSchema();
+  assert.ok(pool.statements.some((s) => s.includes('CREATE TABLE IF NOT EXISTS inplace_cms_keys')));
+
+  const nowDate = new Date('2026-12-30T12:00:00.000Z');
+  await adapter.writeKey('hero.subhead', [
+    {
+      key: 'hero.subhead',
+      version: 1,
+      type: 'text',
+      value: 'Written directly',
+      author: 'alice',
+      note: 'seed',
+      archived: false,
+      updatedAt: nowDate
+    }
+  ]);
+
+  const all = await adapter.readAll();
+  assert.equal(all['hero.subhead'].length, 1);
+  assert.equal(all['hero.subhead'][0].value, 'Written directly');
+  assert.equal(all['hero.subhead'][0].updatedAt, '2026-12-30T12:00:00.000Z');
+
+  // Unexpected DB error during saveAtomic triggers ROLLBACK and releases client
+  let released = false;
+  let rolledBack = false;
+  const failingPool = {
+    async query() {
+      return { rows: [] };
+    },
+    async connect() {
+      return {
+        async query(sql) {
+          if (sql.includes('ROLLBACK')) {
+            rolledBack = true;
+            return { rows: [] };
+          }
+          if (sql.includes('INSERT INTO inplace_cms_versions')) {
+            throw new Error('connection reset');
+          }
+          if (sql.includes('FOR UPDATE')) {
+            return { rows: [{ current_version: 0 }] };
+          }
+          return { rows: [] };
+        },
+        release() {
+          released = true;
+        }
+      };
+    }
+  };
+
+  const failingAdapter = createPostgresAdapter({ pool: failingPool });
+  await assert.rejects(
+    () =>
+      failingAdapter.saveAtomic({
+        key: 'hero.fail',
+        type: 'text',
+        value: 'boom',
+        expectedVersion: 0,
+        author: 'alice',
+        note: '',
+        archived: false,
+        updatedAt: '2026-12-30T12:00:00.000Z'
+      }),
+    /connection reset/
+  );
+  assert.equal(rolledBack, true);
+  assert.equal(released, true);
+});

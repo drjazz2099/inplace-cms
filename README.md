@@ -187,18 +187,31 @@ const hotspots = await analytics.analyzeHotspots({ days: 14 });
 const impact = await analytics.measureVersionImpact({ key: 'hero.headline', windowDays: 7 });
 ```
 
+## Testing & Agent Evals
+
+Every package and agent is covered by zero-dependency tests and a two-tier eval suite:
+
+```bash
+npm test              # 31 unit & integration tests (core, http, mcp, postgres, react client, critic, analytics, demo)
+npm run test:coverage # Node built-in coverage report
+npm run eval          # Tier 1 offline agent evals (slop recall, false-positive traps, pairwise ranking, hotspot & impact calibration)
+npm run eval:llm:dry  # Tier 2 LLM eval harness check (deterministic stub, runs in CI)
+GEMINI_API_KEY=... npm run eval:llm # Tier 2 live LLM evals (Gemini / OpenAI / Anthropic via native fetch)
+```
+
 ## Security Defaults
 
 - Content keys are validated against a strict pattern and reject traversal (`..`) and prototype-pollution segments (`__proto__`, `constructor`, `prototype`).
 - Link and image URLs only allow `http:`, `https:`, relative `/`, and `#` (rejecting `javascript:`, `data:`, and protocol-relative `//`).
 - HTTP writes fail closed unless you provide `authorize`.
-- HTTP request bodies are capped at `256 KB` by default (`maxBodyBytes`).
+- HTTP request bodies are capped at `256 KB` by default (`maxBodyBytes`, returning HTTP `413`).
 
 ## Roadmap
 
 - `v0.1`: Core store, OCC, diffs, rollback, atomic JSON adapter, transactional Postgres adapter, HTTP handler, React primitives, MCP stdio server, CI, and live demo.
-- `v0.2` (current): `ETag` / `If-Match` conditional headers (`412`), soft-delete `archive` / `restore` across all adapters + MCP, locale fallback (`key@locale`), `renderSafeMarkdown()`, and architecture preview SVG.
-- `v0.3`: Optional draft/publish workflow and MCP Apps preview UI (`page-preview` and `media-picker`).
+- `v0.2`: `ETag` / `If-Match` conditional headers (`412`), soft-delete `archive` / `restore` across all adapters + MCP, locale fallback (`key@locale`), `renderSafeMarkdown()`, and architecture preview SVG.
+- `v0.3` (current): Editorial Content Critic (`inplace-cms/critic`), Editorial Analytics Hotspot Agent (`inplace-cms/analytics`), HTTP/MCP/React/Demo wiring, hardened test suite, and two-tier agent eval harness (`evals/`).
+- `v0.4`: Optional draft/publish workflow and MCP Apps preview UI (`page-preview` and `media-picker`).
 
 ## Licence
 

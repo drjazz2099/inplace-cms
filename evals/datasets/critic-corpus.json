@@ -1,0 +1,284 @@
+{
+  "slopSamples": [
+    {
+      "id": "slop-hero-buzzwords",
+      "key": "hero.headline",
+      "type": "text",
+      "value": "Unlock the power of our vibrant tapestry to seamlessly elevate your unforgettable journey!",
+      "maxExpectedScore": 65,
+      "expectedFindings": ["ai-cliche", "length-budget"]
+    },
+    {
+      "id": "slop-cta-learn-more",
+      "key": "hero.cta",
+      "type": "link",
+      "value": { "label": "Learn More", "href": "/about" },
+      "maxExpectedScore": 88,
+      "expectedFindings": ["weak-cta"]
+    },
+    {
+      "id": "slop-cta-explore-now",
+      "key": "hero.cta",
+      "type": "link",
+      "value": { "label": "Explore Now!", "href": "/events" },
+      "maxExpectedScore": 88,
+      "expectedFindings": ["weak-cta"]
+    },
+    {
+      "id": "slop-cta-click-here",
+      "key": "promo.button",
+      "type": "text",
+      "value": "Click Here",
+      "maxExpectedScore": 88,
+      "expectedFindings": ["weak-cta"]
+    },
+    {
+      "id": "slop-subhead-delve-realm",
+      "key": "hero.subhead",
+      "type": "text",
+      "value": "Delve into a realm of cutting-edge synergy where holistic experiences are seamlessly reimagined for today's fast-paced world.",
+      "maxExpectedScore": 65,
+      "expectedFindings": ["ai-cliche"]
+    },
+    {
+      "id": "slop-body-hedges-passive",
+      "key": "about.body",
+      "type": "text",
+      "value": "Our platform is basically actually really very simply built by experts and was designed to truly leverage game-changer tools.",
+      "maxExpectedScore": 70,
+      "expectedFindings": ["ai-cliche", "hedge-density", "passive-voice"]
+    },
+    {
+      "id": "slop-ai-emdash-cadence",
+      "key": "feature.subhead",
+      "type": "text",
+      "value": "Not just coffee — a beacon of community — crafted to elevate every morning — truly unforgettable!!",
+      "maxExpectedScore": 65,
+      "expectedFindings": ["ai-cliche", "em-dash-overuse", "exclamation-overuse"]
+    },
+    {
+      "id": "slop-headline-bloated",
+      "key": "hero.title",
+      "type": "text",
+      "value": "Welcome to our official digital destination where visitors from around the world can find information about shops and restaurants",
+      "maxExpectedScore": 85,
+      "expectedFindings": ["length-budget"]
+    },
+    {
+      "id": "slop-empty-alt",
+      "key": "gallery.hero",
+      "type": "image",
+      "value": { "src": "/images/street.webp", "alt": "" },
+      "maxExpectedScore": 10,
+      "expectedFindings": ["empty-content"]
+    },
+    {
+      "id": "slop-supercharge-unleash",
+      "key": "pricing.headline",
+      "type": "text",
+      "value": "Supercharge and unleash world-class holistic growth!",
+      "maxExpectedScore": 75,
+      "expectedFindings": ["ai-cliche"]
+    },
+    {
+      "id": "slop-testament-embark",
+      "key": "history.body",
+      "type": "text",
+      "value": "Embark on a journey that is a testament to our vibrant legacy of seamless hospitality.",
+      "maxExpectedScore": 70,
+      "expectedFindings": ["ai-cliche"]
+    },
+    {
+      "id": "slop-runon-sentence",
+      "key": "faq.body",
+      "type": "text",
+      "value": "When visiting our downtown district during the busy autumn festival season you should remember that parking garages fill up quickly before noon so arriving early near the riverfront lot gives your family easy walking access to every single glass studio and bakery along the brick sidewalks.",
+      "maxExpectedScore": 86,
+      "expectedFindings": ["long-sentences"]
+    }
+  ],
+  "humanSamples": [
+    {
+      "id": "human-hero-direct",
+      "key": "hero.headline",
+      "type": "text",
+      "value": "Edit your real page in 5 minutes.",
+      "minExpectedScore": 92,
+      "forbiddenFindings": ["ai-cliche", "length-budget", "passive-voice"]
+    },
+    {
+      "id": "human-cta-specific-events",
+      "key": "hero.cta",
+      "type": "link",
+      "value": { "label": "See this weekend's events", "href": "/events" },
+      "minExpectedScore": 95,
+      "forbiddenFindings": ["weak-cta", "length-budget"]
+    },
+    {
+      "id": "human-cta-book-call",
+      "key": "contact.cta",
+      "type": "link",
+      "value": { "label": "Book a 15-min call", "href": "/book" },
+      "minExpectedScore": 95,
+      "forbiddenFindings": ["weak-cta", "length-budget"]
+    },
+    {
+      "id": "human-local-coffee-story",
+      "key": "shop.body",
+      "type": "text",
+      "value": "Soul Full Cup has roasted small-batch coffee on Market Street since 1996. Grab an espresso and a warm scone before the museum opens at 9 AM.",
+      "minExpectedScore": 90,
+      "forbiddenFindings": ["ai-cliche", "hedge-density"]
+    },
+    {
+      "id": "human-single-emdash-trap",
+      "key": "hero.subhead",
+      "type": "text",
+      "value": "Walk 8 historic blocks — over 100 independent shops, bakeries, and glass studios.",
+      "minExpectedScore": 90,
+      "forbiddenFindings": ["em-dash-overuse", "ai-cliche"]
+    },
+    {
+      "id": "human-single-exclamation-trap",
+      "key": "banner.headline",
+      "type": "text",
+      "value": "GlassFest returns May 22-25!",
+      "minExpectedScore": 90,
+      "forbiddenFindings": ["exclamation-overuse", "ai-cliche"]
+    },
+    {
+      "id": "human-image-alt-concrete",
+      "key": "shop.photo",
+      "type": "image",
+      "value": { "src": "/sfc.webp", "alt": "Yellow wood storefront and blue awning at Soul Full Cup on Market Street" },
+      "minExpectedScore": 92,
+      "forbiddenFindings": ["empty-content", "length-budget"]
+    },
+    {
+      "id": "human-technical-subhead",
+      "key": "docs.subhead",
+      "type": "text",
+      "value": "Zero runtime dependencies. Works on Node 20+ with Postgres or a single JSON file.",
+      "minExpectedScore": 92,
+      "forbiddenFindings": ["ai-cliche", "passive-voice"]
+    },
+    {
+      "id": "human-markdown-body",
+      "key": "guide.body",
+      "type": "markdown",
+      "value": "## Free weekend parking\n\nPark at Centerway Garage (85 E Market St) for free on Saturdays and Sundays. It sits 2 blocks from the Rockwell Museum.",
+      "minExpectedScore": 90,
+      "forbiddenFindings": ["ai-cliche", "long-sentences"]
+    },
+    {
+      "id": "human-museum-description",
+      "key": "landmark.subhead",
+      "type": "text",
+      "value": "A Smithsonian Affiliate museum in Corning's 1893 Old City Hall featuring Western and American art.",
+      "minExpectedScore": 90,
+      "forbiddenFindings": ["ai-cliche", "passive-voice"]
+    },
+    {
+      "id": "human-pricing-headline",
+      "key": "pricing.headline",
+      "type": "text",
+      "value": "Simple pricing: $0 for open-source teams.",
+      "minExpectedScore": 92,
+      "forbiddenFindings": ["ai-cliche", "length-budget"]
+    },
+    {
+      "id": "human-cta-map",
+      "key": "map.cta",
+      "type": "link",
+      "value": { "label": "Open the street map", "href": "/#district-map" },
+      "minExpectedScore": 95,
+      "forbiddenFindings": ["weak-cta", "length-budget"]
+    }
+  ],
+  "rewritePairs": [
+    {
+      "id": "pair-hero-headline",
+      "key": "hero.headline",
+      "type": "text",
+      "before": "Unlock the power of our seamless vibrant platform to elevate your digital presence today!",
+      "after": "Edit live website copy without leaving the page."
+    },
+    {
+      "id": "pair-cta-events",
+      "key": "hero.cta",
+      "type": "link",
+      "before": { "label": "Explore Now", "href": "/events" },
+      "after": { "label": "See this week's events", "href": "/events" }
+    },
+    {
+      "id": "pair-cta-docs",
+      "key": "docs.cta",
+      "type": "link",
+      "before": { "label": "Learn More", "href": "/docs" },
+      "after": { "label": "Read the 5-min quickstart", "href": "/docs" }
+    },
+    {
+      "id": "pair-subhead-downtown",
+      "key": "hero.subhead",
+      "type": "text",
+      "before": "Delve into an unforgettable tapestry of world-class dining, cutting-edge glass art, and seamless hospitality in the heart of our vibrant district!!",
+      "after": "Over 100 independent restaurants, coffeehouses, and glass studios along 8 walkable blocks of Market Street."
+    },
+    {
+      "id": "pair-body-passive-to-active",
+      "key": "about.body",
+      "type": "text",
+      "before": "Every bean is actually basically really carefully roasted by our team and is served daily to visitors who really love coffee.",
+      "after": "We roast small batches every Tuesday and pull espresso from 7 AM daily."
+    },
+    {
+      "id": "pair-alt-empty-to-concrete",
+      "key": "gallery.banner",
+      "type": "image",
+      "before": { "src": "/bakery.webp", "alt": "" },
+      "after": { "src": "/bakery.webp", "alt": "Fresh cinnamon rolls and croissants on wooden counter" }
+    },
+    {
+      "id": "pair-emdash-cleanup",
+      "key": "product.subhead",
+      "type": "text",
+      "before": "Fast edits — zero lock-in — built to supercharge — your holistic workflow — seamlessly!!",
+      "after": "Fast inline edits with full version history and zero vendor lock-in."
+    },
+    {
+      "id": "pair-long-sentence-split",
+      "key": "parking.body",
+      "type": "text",
+      "before": "Visitors arriving by car on festival weekends should plan ahead because street meters fill rapidly after 10 AM and the main garage on Denison Parkway offers 500 covered spaces within a three-minute walk of Market Street restaurants and glassblowing demonstrations.",
+      "after": "Street meters fill fast after 10 AM on festival weekends. Use Denison Parkway Garage for 500 covered spaces, 3 minutes from Market Street."
+    },
+    {
+      "id": "pair-cta-shop",
+      "key": "shop.cta",
+      "type": "link",
+      "before": { "label": "Click Here", "href": "/shop" },
+      "after": { "label": "Browse 40+ local shops", "href": "/shop" }
+    },
+    {
+      "id": "pair-headline-length",
+      "key": "events.headline",
+      "type": "text",
+      "before": "Discover all of the exciting upcoming community festivals, live music nights, and seasonal street fairs happening downtown this month",
+      "after": "What's on in Corning this week"
+    },
+    {
+      "id": "pair-saas-buzzwords",
+      "key": "enterprise.body",
+      "type": "text",
+      "before": "Leverage our game-changer solution to reimagine synergy in today's fast-paced realm of digital content.",
+      "after": "Ship copy updates in 30 seconds with optimistic locking and full rollback."
+    },
+    {
+      "id": "pair-cta-get-started",
+      "key": "signup.cta",
+      "type": "link",
+      "before": { "label": "Get Started", "href": "/install" },
+      "after": { "label": "Install inplace-cms", "href": "/install" }
+    }
+  ]
+}

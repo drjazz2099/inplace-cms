@@ -69,8 +69,8 @@ export function classifyHotspots(metrics = [], thresholds = {}) {
   }));
 
   const positiveViews = normalized.map((m) => m.views).filter((v) => v > 0);
-  const viewThreshold = Math.max(cfg.minViewsForHighTraffic, median(positiveViews));
   const maxViews = Math.max(1, ...normalized.map((m) => m.views));
+  const viewThreshold = Math.max(cfg.minViewsForHighTraffic, Math.min(median(positiveViews), maxViews * 0.35));
 
   const ranked = normalized.map((item) => {
     const isHighTraffic = item.views >= viewThreshold;
@@ -496,7 +496,7 @@ export function createAnalyticsAgent({
     return report;
   }
 
-  async function measureVersionImpact({ key, path, targetVersion, windowDays = 7 } = {}) {
+  async function measureVersionImpact({ key, path, targetVersion, windowDays = 7, minSampleViews = 20 } = {}) {
     if (!store) {
       throw new Error('measureVersionImpact requires createAnalyticsAgent({ store }) to read version history.');
     }
@@ -537,7 +537,8 @@ export function createAnalyticsAgent({
       adapter.getRangeMetrics({ path: resolvedPath, startDate: pivot, endDate: afterEnd })
     ]);
 
-    if (!before || !after || (before.views === 0 && after.views === 0)) {
+    const minViews = Math.max(1, Number(minSampleViews) || 20);
+    if (!before || !after || (before.views || 0) < minViews || (after.views || 0) < minViews) {
       return {
         key,
         path: resolvedPath,
@@ -548,7 +549,7 @@ export function createAnalyticsAgent({
         after: after || null,
         delta: null,
         verdict: 'insufficient-data',
-        reason: 'Not enough pageviews in the before/after windows to evaluate impact.'
+        reason: `Need at least ${minViews} pageviews in both before and after windows to evaluate impact.`
       };
     }
 

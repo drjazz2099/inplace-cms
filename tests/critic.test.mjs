@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { createCmsStore } from '../packages/core/src/index.mjs';
-import { createContentCritic, lintContent } from '../packages/critic/src/index.mjs';
+import { createContentCritic, extractPlainText, inferSlot, lintContent } from '../packages/critic/src/index.mjs';
 import { createCmsHandler } from '../packages/http/src/index.mjs';
 import { createCmsMcpServer } from '../packages/mcp/src/index.mjs';
 
@@ -148,4 +148,70 @@ test('MCP cms_critique_content critiques stored keys without mutating version hi
   // Confirm store was never mutated
   const current = await store.get('hero.cta');
   assert.equal(current.version, 1);
+});
+
+test('critic covers all slots, empty content, passive voice, hedges, punctuation, custom clichés, and LLM error/fenced-JSON paths', async () => {
+  assert.equal(inferSlot('hero.btn', 'text'), 'cta');
+  assert.equal(inferSlot('hero.subtitle', 'text'), 'subhead');
+  assert.equal(inferSlot('gallery.photo', 'image'), 'alt');
+  assert.equal(inferSlot('article.body', 'markdown'), 'body');
+
+  assert.equal(extractPlainText(null), '');
+  assert.equal(extractPlainText({ src: '/a.jpg', alt: 'Brick storefront' }, 'image'), 'Brick storefront');
+  assert.equal(extractPlainText('**Bold** [link](https://example.com) <em>tag</em>', 'markdown'), 'Bold link tag');
+  assert.equal(extractPlainText({ a: 1 }, 'json'), '{"a":1}');
+
+  // Empty alt text & empty text
+  const emptyAlt = lintContent({ key: 'hero.img', type: 'image', value: { src: '/x.jpg', alt: '' } });
+  assert.equal(emptyAlt.grade, 'F');
+  assert.equal(emptyAlt.findings[0].id, 'empty-content');
+  assert.ok(emptyAlt.findings[0].message.includes('alt'));
+
+  // Hedges, passive voice, em-dashes, exclamations, long sentences, custom cliché
+  const messy = lintContent({
+    key: 'about.body',
+    type: 'text',
+    customCliches: ['bespoke'],
+    value:
+      'Our bespoke coffee is actually basically really very simply roasted by artisans — truly crafted — and it was delivered by locals who really care about every single cup that is served daily to visitors walking down the street!!'
+  });
+  const ids = new Set(messy.findings.map((f) => f.id));
+  assert.ok(ids.has('ai-cliche'));
+  assert.ok(ids.has('hedge-density'));
+  assert.ok(ids.has('passive-voice'));
+  assert.ok(ids.has('em-dash-overuse'));
+  assert.ok(ids.has('exclamation-overuse'));
+  assert.ok(ids.has('long-sentences'));
+
+  // Fenced JSON response + image alt proposal + critiqueRecord
+  const fencedCritic = createContentCritic({
+    complete: async () =>
+      'Here is my review:\n```json\n{"humanness":92,"clarity":90,"impact":88,"summary":"Clear.","strengths":["Specific"],"issues":[],"suggestedValue":"Yellow awning outside Soul Full Cup on Market Street","rationale":"Adds concrete landmarks"}\n```'
+  });
+  const imgReport = await fencedCritic.critiqueRecord({
+    key: 'store.photo',
+    type: 'image',
+    version: 3,
+    value: { src: '/shop.webp', alt: 'Coffee shop front' }
+  });
+  assert.equal(imgReport.stage, 'hybrid');
+  assert.equal(imgReport.proposal.expectedVersion, 3);
+  assert.deepEqual(imgReport.proposal.suggestedValue, {
+    src: '/shop.webp',
+    alt: 'Yellow awning outside Soul Full Cup on Market Street'
+  });
+
+  // Throwing LLM callback degrades gracefully to deterministic
+  const throwingCritic = createContentCritic({
+    complete: async () => {
+      throw new Error('upstream 503');
+    }
+  });
+  const degraded = await throwingCritic.critiqueDraft({
+    key: 'hero.headline',
+    value: 'Open daily from 7 AM.'
+  });
+  assert.equal(degraded.stage, 'deterministic');
+  assert.ok(degraded.llmWarning.includes('upstream 503'));
+  assert.equal(degraded.grade, 'A');
 });

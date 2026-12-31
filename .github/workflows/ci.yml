@@ -18,3 +18,5 @@ jobs:
         with:
           node-version: ${{ matrix.node-version }}
       - run: npm test
+      - run: npm run eval
+      - run: npm run eval:llm:dry

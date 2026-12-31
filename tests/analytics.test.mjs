@@ -177,3 +177,112 @@ test('HTTP & MCP expose analytics hotspots and version impact with fail-closed a
   const parsed = JSON.parse(call.result.content[0].text);
   assert.equal(parsed.hotspots[0].quadrant, 'fix-first');
 });
+
+test('analytics covers URL/percent normalization, adapter errors, SQL path validation, small-sample guard, and regressed verdicts', async () => {
+  assert.deepEqual(classifyHotspots([]), []);
+
+  // Full URL normalization + 0-100 bounce rate normalization
+  const norm = classifyHotspots([
+    { path: 'https://gafferdistrict.com/events/?utm_source=ig', views: 600, bounceRate: 72 },
+    { path: 'dine/', views: 500, bounceRate: 30 }
+  ]);
+  assert.equal(norm[0].path, '/events');
+  assert.equal(norm[0].bounceRate, 0.72);
+  assert.equal(norm[1].path, '/dine');
+  assert.equal(norm[1].bounceRate, 0.3);
+
+  // Adapter validation & HTTP error propagation + path injection guard
+  assert.throws(() => createPostHogAdapter({}), /projectId/);
+  assert.throws(() => createPostHogAdapter({ projectId: '1' }), /apiKey/);
+  assert.throws(() => createPlausibleAdapter({}), /siteId/);
+  assert.throws(() => createPlausibleAdapter({ siteId: 'x' }), /apiKey/);
+  assert.throws(() => createAnalyticsAgent({}), /AnalyticsAdapter/);
+
+  const failingPh = createPostHogAdapter({
+    projectId: '42',
+    apiKey: 'phx',
+    fetchImpl: async () => ({ ok: false, status: 401, text: async () => 'Unauthorized' })
+  });
+  await assert.rejects(() => failingPh.getPageMetrics(), /HTTP 401/);
+  await assert.rejects(
+    () => failingPh.getRangeMetrics({ path: "/'; DROP TABLE events;--", startDate: '2026-12-01', endDate: '2026-12-08' }),
+    /Invalid analytics path/
+  );
+
+  const okPh = createPostHogAdapter({
+    projectId: '42',
+    apiKey: 'phx',
+    fetchImpl: async () => ({ ok: true, json: async () => ({ results: [[300, 220, 0.44]] }) })
+  });
+  const phRange = await okPh.getRangeMetrics({ path: '/events', startDate: '2026-12-01', endDate: '2026-12-08' });
+  assert.equal(phRange.views, 300);
+  assert.equal(phRange.bounceRate, 0.44);
+
+  const failingPl = createPlausibleAdapter({
+    siteId: 'example.com',
+    apiKey: 'pl',
+    fetchImpl: async () => ({ ok: false, status: 500 })
+  });
+  await assert.rejects(() => failingPl.getPageMetrics(), /HTTP 500/);
+
+  const okPl = createPlausibleAdapter({
+    siteId: 'example.com',
+    apiKey: 'pl',
+    fetchImpl: async () => ({
+      ok: true,
+      json: async () => ({
+        results: {
+          pageviews: { value: 420 },
+          visitors: { value: 310 },
+          bounce_rate: { value: 52 },
+          visit_duration: { value: 95 }
+        }
+      })
+    })
+  });
+  const plRange = await okPl.getRangeMetrics({ path: '/dine', startDate: '2026-12-01', endDate: '2026-12-08' });
+  assert.equal(plRange.views, 420);
+  assert.equal(plRange.bounceRate, 0.52);
+
+  // Small-sample guard, regressed verdict, function keyMap, and LLM brief failure warning
+  const store = createCmsStore();
+  await store.save({ key: 'hero.headline', value: 'V1', expectedVersion: 0, author: 'alice' });
+
+  let calls = 0;
+  const noisyAdapter = createMockAnalyticsAdapter({
+    pages: [{ path: '/', views: 500, bounceRate: 0.7 }],
+    rangeMetrics: () => {
+      calls++;
+      return calls <= 2
+        ? { views: 5, uniqueVisitors: 5, bounceRate: calls === 1 ? 0.8 : 0.2 } // tiny noisy sample
+        : { views: 400, uniqueVisitors: 300, bounceRate: calls === 3 ? 0.45 : 0.62 }; // real regression
+    }
+  });
+
+  const agent = createAnalyticsAgent({
+    store,
+    adapter: noisyAdapter,
+    keyMap: (p) => (p === '/' ? ['hero.headline'] : []),
+    complete: async () => {
+      throw new Error('rate limited');
+    }
+  });
+
+  const hotspots = await agent.analyzeHotspots({ days: 7 });
+  assert.equal(hotspots.hotspots[0].contentKeys[0].key, 'hero.headline');
+  assert.equal(hotspots.editorialBrief, null);
+  assert.ok(hotspots.editorialBriefWarning.includes('rate limited'));
+
+  const noisyImpact = await agent.measureVersionImpact({ key: 'hero.headline', path: '/', windowDays: 7 });
+  assert.equal(noisyImpact.verdict, 'insufficient-data');
+
+  const regressedImpact = await agent.measureVersionImpact({ key: 'hero.headline', path: '/', windowDays: 7 });
+  assert.equal(regressedImpact.verdict, 'regressed');
+  assert.equal(regressedImpact.delta.bounceDeltaPts, 17);
+
+  const missingKeyImpact = await agent.measureVersionImpact({ key: 'unknown.key' });
+  assert.equal(missingKeyImpact.verdict, 'insufficient-data');
+
+  const missingVerImpact = await agent.measureVersionImpact({ key: 'hero.headline', targetVersion: 99 });
+  assert.equal(missingVerImpact.verdict, 'insufficient-data');
+});

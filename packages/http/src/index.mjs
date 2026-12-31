@@ -29,16 +29,22 @@ function readJsonBody(req, maxBodyBytes) {
   return new Promise((resolve, reject) => {
     const chunks = [];
     let total = 0;
+    let oversized = false;
     req.on('data', (chunk) => {
+      if (oversized) return;
       total += chunk.length;
       if (total > maxBodyBytes) {
-        reject(new ValidationError(`Request body exceeds ${maxBodyBytes} bytes.`));
-        req.destroy();
+        oversized = true;
+        chunks.length = 0;
         return;
       }
       chunks.push(chunk);
     });
     req.on('end', () => {
+      if (oversized) {
+        reject(new CmsError(`Request body exceeds ${maxBodyBytes} bytes.`, 'PAYLOAD_TOO_LARGE', { status: 413 }));
+        return;
+      }
       const raw = Buffer.concat(chunks).toString('utf8');
       if (!raw.trim()) {
         resolve({});

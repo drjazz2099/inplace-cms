@@ -71,6 +71,10 @@
   },
   "scripts": {
     "test": "node --test tests/*.test.mjs",
+    "test:coverage": "node --test --experimental-test-coverage tests/*.test.mjs",
+    "eval": "node evals/run-offline.mjs",
+    "eval:llm": "node evals/run-llm.mjs",
+    "eval:llm:dry": "node evals/run-llm.mjs --dry-run",
     "demo": "node demo/server.mjs",
     "mcp": "node packages/mcp/src/cli.mjs --file ./demo/content.json"
   }

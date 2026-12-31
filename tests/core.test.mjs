@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   ConflictError,
+  NotFoundError,
   ValidationError,
   createCmsStore,
   createJsonFileAdapter,
@@ -12,6 +13,7 @@ import {
   diffValues,
   isSafeUrl,
   renderSafeMarkdown,
+  validateContentValue,
   validateKey
 } from '../packages/core/src/index.mjs';
 
@@ -164,4 +166,88 @@ test('renderSafeMarkdown escapes raw HTML and blocks unsafe links', () => {
   assert.ok(!html.includes('javascript:'));
   assert.ok(html.includes('<li><strong>one</strong></li>'));
   assert.ok(html.includes('<code>code</code>'));
+});
+
+test('validates all content types, size limits, and NotFoundError paths', async () => {
+  const store = createCmsStore();
+
+  const img = await store.save({
+    key: 'hero.banner',
+    type: 'image',
+    value: { src: '/images/hero.webp', alt: 'Storefront awning', caption: 'Market St' },
+    expectedVersion: 0,
+    author: 'editor'
+  });
+  assert.equal(img.value.src, '/images/hero.webp');
+  assert.equal(img.value.caption, 'Market St');
+
+  const jsonRec = await store.save({
+    key: 'nav.items',
+    type: 'json',
+    value: [{ label: 'Eat', href: '/eat' }],
+    expectedVersion: 0
+  });
+  assert.equal(jsonRec.value[0].label, 'Eat');
+
+  assert.throws(() => validateContentValue('text', 123), ValidationError);
+  assert.throws(() => validateContentValue('text', 'x'.repeat(130 * 1024)), ValidationError);
+  assert.throws(() => validateContentValue('image', { src: 'javascript:alert(1)', alt: 'bad' }), ValidationError);
+  assert.throws(() => validateContentValue('image', { src: '/ok.png' }), ValidationError);
+  assert.throws(() => validateContentValue('link', { label: 'Missing href' }), ValidationError);
+  assert.throws(() => validateContentValue('json', undefined), ValidationError);
+  assert.throws(() => validateContentValue('unknown', 'abc'), ValidationError);
+
+  await assert.rejects(() => store.save({ key: 'a.b', value: 'x', expectedVersion: -1 }), ValidationError);
+  await assert.rejects(() => store.getVersion('hero.banner', 0), ValidationError);
+  await assert.rejects(() => store.getVersion('hero.banner', 99), NotFoundError);
+  await assert.rejects(() => store.archive({ key: 'missing.key', expectedVersion: 0 }), NotFoundError);
+  await assert.rejects(() => store.restore({ key: 'missing.key', expectedVersion: 0 }), NotFoundError);
+});
+
+test('renderSafeMarkdown blocks obfuscated XSS URL schemes while keeping safe anchors', () => {
+  const html = renderSafeMarkdown(
+    '## Sub\n\n[a](JaVaScRiPt:alert(1)) [b](data:text/html,<svg/onload=alert(1)>) [c](vbscript:msgbox) [d](#map) [e](/events?tab=1&a=2)'
+  );
+  assert.ok(html.includes('<h2>Sub</h2>'));
+  assert.ok(!/javascript:|data:text|vbscript:/i.test(html));
+  assert.ok(html.includes('<a href="#map">d</a>'));
+  assert.ok(html.includes('<a href="/events?tab=1&amp;a=2">e</a>'));
+  assert.equal(isSafeUrl(''), false);
+  assert.equal(isSafeUrl('#section'), true);
+  assert.equal(isSafeUrl('data:text/html,hi'), false);
+});
+
+test('JsonFileAdapter handles parallel writes cleanly and seed is idempotent', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'inplace-cms-conc-'));
+  const file = path.join(dir, 'nested', 'content.json');
+
+  try {
+    const store = createCmsStore({ adapter: createJsonFileAdapter(file) });
+    await store.seed([
+      { key: 'k.one', value: 'First' },
+      { key: 'k.two', value: 'Second' }
+    ]);
+    // Second seed must not overwrite existing keys
+    await store.seed([{ key: 'k.one', value: 'Should not replace' }]);
+    assert.equal((await store.get('k.one')).value, 'First');
+
+    // Parallel writes to distinct keys and racing writes to the same key
+    const results = await Promise.allSettled([
+      store.save({ key: 'k.one', value: 'Winner or loser A', expectedVersion: 1 }),
+      store.save({ key: 'k.one', value: 'Winner or loser B', expectedVersion: 1 }),
+      store.save({ key: 'k.two', value: 'Updated two', expectedVersion: 1 })
+    ]);
+    const kOneFulfilled = results.slice(0, 2).filter((r) => r.status === 'fulfilled');
+    const kOneRejected = results.slice(0, 2).filter((r) => r.status === 'rejected');
+    assert.equal(kOneFulfilled.length, 1);
+    assert.equal(kOneRejected.length, 1);
+    assert.ok(kOneRejected[0].reason instanceof ConflictError);
+    assert.equal((await store.get('k.two')).value, 'Updated two');
+
+    // Base key fallback when localized keys do not exist
+    const resolved = await store.resolveLocale({ key: 'k.one', locale: 'de', fallbackLocale: 'en' });
+    assert.equal(resolved.key, 'k.one');
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
 });

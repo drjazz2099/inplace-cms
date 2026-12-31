@@ -145,3 +145,114 @@ test('supports full GET, PUT, 409 conflict, diff, and rollback flow', async () =
     server.close();
   }
 });
+
+test('enforces maxBodyBytes (413), invalid JSON (400), invalid If-Match (400), private reads (403), and 501/404/500 paths', async () => {
+  const store = createCmsStore();
+  await store.save({ key: 'hero.headline', value: 'Hello', expectedVersion: 0, author: 'seed' });
+
+  const handler = createCmsHandler({
+    store,
+    maxBodyBytes: 64,
+    critic: null,
+    analytics: null,
+    authorize: (req, action) => {
+      if (req.headers['x-deny-read'] === '1' && action === 'read') {
+        return { allowed: false, reason: 'Login required.' };
+      }
+      if (action === 'read') return true;
+      return req.headers['x-token'] === 'secret' ? { allowed: true, author: 'editor' } : false;
+    }
+  });
+
+  const { server, baseUrl } = await startServer(handler);
+  try {
+    // Non-matching basePath returns false and falls through
+    const miss = await fetch(`${baseUrl}/outside`);
+    assert.equal(miss.status, 404);
+    assert.equal(await miss.text(), 'miss');
+
+    // Unknown route inside basePath returns JSON 404
+    const notFound = await fetch(`${baseUrl}/api/cms/unknown/route`);
+    assert.equal(notFound.status, 404);
+
+    // Private read denied
+    const privateRead = await fetch(`${baseUrl}/api/cms/content`, {
+      headers: { 'x-deny-read': '1' }
+    });
+    assert.equal(privateRead.status, 403);
+    assert.equal((await privateRead.json()).error, 'Login required.');
+
+    // Missing key returns 404
+    const missingKey = await fetch(`${baseUrl}/api/cms/content/does.not.exist`);
+    assert.equal(missingKey.status, 404);
+
+    // GET versions list works
+    const versionsRes = await fetch(`${baseUrl}/api/cms/content/hero.headline/versions`);
+    assert.equal(versionsRes.status, 200);
+    assert.equal((await versionsRes.json()).versions.length, 1);
+
+    // Malformed JSON returns 400
+    const badJson = await fetch(`${baseUrl}/api/cms/content/hero.headline`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json', 'x-token': 'secret' },
+      body: '{not-valid-json'
+    });
+    assert.equal(badJson.status, 400);
+
+    // Oversized body returns 413 PAYLOAD_TOO_LARGE
+    const tooBig = await fetch(`${baseUrl}/api/cms/content/hero.headline`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json', 'x-token': 'secret' },
+      body: JSON.stringify({ type: 'text', value: 'x'.repeat(200), expectedVersion: 1 })
+    });
+    assert.equal(tooBig.status, 413);
+    assert.equal((await tooBig.json()).code, 'PAYLOAD_TOO_LARGE');
+
+    // Invalid If-Match header returns 400
+    const badIfMatch = await fetch(`${baseUrl}/api/cms/content/hero.headline`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json', 'x-token': 'secret', 'if-match': 'not-a-version' },
+      body: JSON.stringify({ type: 'text', value: 'ok' })
+    });
+    assert.equal(badIfMatch.status, 400);
+
+    // Disabled critic & unconfigured analytics return 501
+    const noCritic = await fetch(`${baseUrl}/api/cms/content/hero.headline/critique`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-token': 'secret' },
+      body: JSON.stringify({})
+    });
+    assert.equal(noCritic.status, 501);
+
+    const noAnalytics = await fetch(`${baseUrl}/api/cms/analytics/hotspots`, {
+      headers: { 'x-token': 'secret' }
+    });
+    assert.equal(noAnalytics.status, 501);
+
+    const noImpact = await fetch(`${baseUrl}/api/cms/analytics/impact/hero.headline`, {
+      headers: { 'x-token': 'secret' }
+    });
+    assert.equal(noImpact.status, 501);
+  } finally {
+    server.close();
+  }
+});
+
+test('redacts unexpected internal store errors as 500 without leaking internals', async () => {
+  const brokenStore = {
+    async list() {
+      throw new Error('SECRET_DB_PASSWORD_LEAK');
+    }
+  };
+  const handler = createCmsHandler({ store: brokenStore });
+  const { server, baseUrl } = await startServer(handler);
+  try {
+    const res = await fetch(`${baseUrl}/api/cms/content`);
+    assert.equal(res.status, 500);
+    const body = await res.json();
+    assert.equal(body.error, 'Internal CMS error.');
+    assert.ok(!JSON.stringify(body).includes('SECRET_DB_PASSWORD_LEAK'));
+  } finally {
+    server.close();
+  }
+});

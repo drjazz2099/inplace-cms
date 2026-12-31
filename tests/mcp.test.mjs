@@ -146,3 +146,88 @@ test('MCP stdio CLI preserves strict request ordering over pipes', async () => {
     await fs.rm(dir, { recursive: true, force: true });
   }
 });
+
+test('MCP server handles ping, list/versions/diff, unknown tools, disabled agents, and JSON-RPC error codes', async () => {
+  const store = createCmsStore();
+  await store.save({ key: 'hero.headline', value: 'V1', expectedVersion: 0, author: 'alice' });
+  await store.save({ key: 'hero.headline', value: 'V2', expectedVersion: 1, author: 'bob' });
+
+  const mcp = createCmsMcpServer({ store, critic: null, analytics: null });
+
+  assert.deepEqual(await mcp.handleMessage({ jsonrpc: '2.0', id: 1, method: 'ping' }), {
+    jsonrpc: '2.0',
+    id: 1,
+    result: {}
+  });
+
+  const invalidReq = await mcp.handleMessage(null);
+  assert.equal(invalidReq.error.code, -32600);
+
+  const missingMethod = await mcp.handleMessage({ jsonrpc: '2.0', id: 2, method: 'nope/method' });
+  assert.equal(missingMethod.error.code, -32601);
+
+  // Disabled critic & unconfigured analytics should be omitted from tools/list
+  const list = await mcp.handleMessage({ jsonrpc: '2.0', id: 3, method: 'tools/list' });
+  const toolNames = list.result.tools.map((t) => t.name);
+  assert.equal(toolNames.includes('cms_critique_content'), false);
+  assert.equal(toolNames.includes('cms_analytics_hotspots'), false);
+  assert.equal(toolNames.includes('cms_version_impact'), false);
+
+  // cms_list_keys, cms_list_versions, cms_diff_versions
+  const keysRes = await mcp.handleMessage({
+    jsonrpc: '2.0',
+    id: 4,
+    method: 'tools/call',
+    params: { name: 'cms_list_keys', arguments: {} }
+  });
+  assert.equal(JSON.parse(keysRes.result.content[0].text).keys[0].key, 'hero.headline');
+
+  const versionsRes = await mcp.handleMessage({
+    jsonrpc: '2.0',
+    id: 5,
+    method: 'tools/call',
+    params: { name: 'cms_list_versions', arguments: { key: 'hero.headline' } }
+  });
+  assert.equal(JSON.parse(versionsRes.result.content[0].text).versions.length, 2);
+
+  const diffRes = await mcp.handleMessage({
+    jsonrpc: '2.0',
+    id: 6,
+    method: 'tools/call',
+    params: { name: 'cms_diff_versions', arguments: { key: 'hero.headline', fromVersion: 1, toVersion: 2 } }
+  });
+  assert.ok(JSON.parse(diffRes.result.content[0].text).hunks.some((h) => h.type === 'add' && h.line === 'V2'));
+
+  // Missing key & unknown tool & disabled tools return isError: true
+  const missingKey = await mcp.handleMessage({
+    jsonrpc: '2.0',
+    id: 7,
+    method: 'tools/call',
+    params: { name: 'cms_get_content', arguments: { key: 'missing.key' } }
+  });
+  assert.equal(missingKey.result.isError, true);
+
+  const unknownTool = await mcp.handleMessage({
+    jsonrpc: '2.0',
+    id: 8,
+    method: 'tools/call',
+    params: { name: 'cms_nonexistent', arguments: {} }
+  });
+  assert.equal(unknownTool.result.isError, true);
+
+  const disabledCritic = await mcp.handleMessage({
+    jsonrpc: '2.0',
+    id: 9,
+    method: 'tools/call',
+    params: { name: 'cms_critique_content', arguments: { key: 'hero.headline' } }
+  });
+  assert.equal(disabledCritic.result.isError, true);
+
+  const disabledAnalytics = await mcp.handleMessage({
+    jsonrpc: '2.0',
+    id: 10,
+    method: 'tools/call',
+    params: { name: 'cms_analytics_hotspots', arguments: {} }
+  });
+  assert.equal(disabledAnalytics.result.isError, true);
+});

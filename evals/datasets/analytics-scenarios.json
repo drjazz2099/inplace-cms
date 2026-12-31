@@ -1,0 +1,127 @@
+{
+  "hotspotScenarios": [
+    {
+      "id": "local-tourism-homepage-leak",
+      "description": "High-traffic high-bounce homepage should outrank surging events and hidden gems",
+      "pages": [
+        { "path": "/", "views": 5200, "bounceRate": 0.71, "deltaViewsPct": 6 },
+        { "path": "/events", "views": 1400, "bounceRate": 0.46, "deltaViewsPct": 92 },
+        { "path": "/guides/parking", "views": 320, "bounceRate": 0.24, "deltaViewsPct": 5 },
+        { "path": "/dine", "views": 3100, "bounceRate": 0.35, "deltaViewsPct": 11 },
+        { "path": "/old-2022-promo", "views": 35, "bounceRate": 0.84, "deltaViewsPct": -35 }
+      ],
+      "expectedTopPath": "/",
+      "expectedQuadrants": {
+        "/": "fix-first",
+        "/events": "surging",
+        "/guides/parking": "hidden-gem",
+        "/dine": "performing",
+        "/old-2022-promo": "stale"
+      }
+    },
+    {
+      "id": "low-traffic-noise-resistance",
+      "description": "100% bounce on a 12-view typo URL must never outrank a 4,200-view 68% bounce landing page",
+      "pages": [
+        { "path": "/typo-url", "views": 12, "bounceRate": 1.0, "deltaViewsPct": 0 },
+        { "path": "/", "views": 4200, "bounceRate": 0.68, "deltaViewsPct": 4 },
+        { "path": "/eat", "views": 2100, "bounceRate": 0.34, "deltaViewsPct": 8 },
+        { "path": "/shop", "views": 1600, "bounceRate": 0.38, "deltaViewsPct": 2 }
+      ],
+      "expectedTopPath": "/",
+      "expectedQuadrants": {
+        "/": "fix-first",
+        "/typo-url": "stale",
+        "/eat": "performing"
+      }
+    },
+    {
+      "id": "festival-spike-triage",
+      "description": "When homepage is healthy, a +240% festival traffic spike should surface #1",
+      "pages": [
+        { "path": "/", "views": 3800, "bounceRate": 0.38, "deltaViewsPct": 12 },
+        { "path": "/glassfest", "views": 2600, "bounceRate": 0.49, "deltaViewsPct": 240 },
+        { "path": "/dine", "views": 1900, "bounceRate": 0.33, "deltaViewsPct": 18 },
+        { "path": "/guides/parking", "views": 400, "bounceRate": 0.25, "deltaViewsPct": 10 }
+      ],
+      "expectedTopPath": "/glassfest",
+      "expectedQuadrants": {
+        "/glassfest": "surging",
+        "/": "performing",
+        "/guides/parking": "hidden-gem"
+      }
+    },
+    {
+      "id": "hidden-gem-discovery",
+      "description": "With no leaks or surges, a low-traffic high-engagement guide ranks #1 for promotion",
+      "pages": [
+        { "path": "/", "views": 3000, "bounceRate": 0.39, "deltaViewsPct": 3 },
+        { "path": "/dine", "views": 2400, "bounceRate": 0.36, "deltaViewsPct": 5 },
+        { "path": "/guides/free-parking", "views": 280, "bounceRate": 0.21, "deltaViewsPct": 4 },
+        { "path": "/press-2021", "views": 30, "bounceRate": 0.79, "deltaViewsPct": -10 }
+      ],
+      "expectedTopPath": "/guides/free-parking",
+      "expectedQuadrants": {
+        "/guides/free-parking": "hidden-gem",
+        "/": "performing",
+        "/press-2021": "stale"
+      }
+    },
+    {
+      "id": "multiple-fix-first-ordering",
+      "description": "Between two fix-first pages, higher traffic and higher bounce ranks first",
+      "pages": [
+        { "path": "/events", "views": 1800, "bounceRate": 0.63, "deltaViewsPct": 2 },
+        { "path": "/", "views": 6400, "bounceRate": 0.76, "deltaViewsPct": 5 },
+        { "path": "/shop", "views": 900, "bounceRate": 0.35, "deltaViewsPct": 0 }
+      ],
+      "expectedTopPath": "/",
+      "expectedQuadrants": {
+        "/": "fix-first",
+        "/events": "fix-first",
+        "/shop": "hidden-gem"
+      }
+    },
+    {
+      "id": "all-healthy-site",
+      "description": "Healthy traffic yields zero false fix-first alerts",
+      "pages": [
+        { "path": "/", "views": 4000, "bounceRate": 0.32, "deltaViewsPct": 8 },
+        { "path": "/dine", "views": 2200, "bounceRate": 0.29, "deltaViewsPct": 6 },
+        { "path": "/events", "views": 1800, "bounceRate": 0.35, "deltaViewsPct": 4 }
+      ],
+      "expectedTopPath": "/",
+      "expectedQuadrants": {
+        "/": "performing",
+        "/dine": "performing",
+        "/events": "performing"
+      }
+    }
+  ],
+  "impactScenarios": [
+    {
+      "id": "impact-clear-improvement",
+      "before": { "views": 1200, "uniqueVisitors": 950, "bounceRate": 0.71 },
+      "after": { "views": 1450, "uniqueVisitors": 1180, "bounceRate": 0.54 },
+      "expectedVerdict": "improved"
+    },
+    {
+      "id": "impact-clear-regression",
+      "before": { "views": 900, "uniqueVisitors": 720, "bounceRate": 0.42 },
+      "after": { "views": 840, "uniqueVisitors": 680, "bounceRate": 0.58 },
+      "expectedVerdict": "regressed"
+    },
+    {
+      "id": "impact-flat-neutral",
+      "before": { "views": 1000, "uniqueVisitors": 800, "bounceRate": 0.51 },
+      "after": { "views": 1020, "uniqueVisitors": 815, "bounceRate": 0.50 },
+      "expectedVerdict": "neutral"
+    },
+    {
+      "id": "impact-noisy-small-sample",
+      "before": { "views": 8, "uniqueVisitors": 7, "bounceRate": 0.88 },
+      "after": { "views": 9, "uniqueVisitors": 8, "bounceRate": 0.22 },
+      "expectedVerdict": "insufficient-data"
+    }
+  ]
+}

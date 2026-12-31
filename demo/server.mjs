@@ -9,7 +9,7 @@ import { createAnalyticsAgent, createMockAnalyticsAdapter } from '../packages/an
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const port = Number(process.env.PORT || 4040);
-const contentFile = path.join(__dirname, 'content.json');
+const contentFile = process.env.CONTENT_FILE ? path.resolve(process.env.CONTENT_FILE) : path.join(__dirname, 'content.json');
 
 const store = createCmsStore({ adapter: createJsonFileAdapter(contentFile) });
 await store.seed([

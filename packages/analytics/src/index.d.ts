@@ -101,6 +101,7 @@ export interface AnalyticsAgent {
     path?: string;
     targetVersion?: number;
     windowDays?: number;
+    minSampleViews?: number;
   }): Promise<VersionImpactReport>;
 }
 
